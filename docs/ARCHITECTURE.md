@@ -2,44 +2,62 @@
 
 ## High-Level Design
 
-Second Brain follows a modular Next.js App Router architecture with strict separation between routing/UI, client hooks, domain services, shared utilities, and type definitions.
+Second Brain follows a feature-based, full-stack Next.js App Router architecture designed for clarity and strict separation between routing, shared UI primitives, feature modules, server-side orchestration services, infrastructure utilities, and TypeScript types.
 
 ---
 
 ## Repository Layout
 
 ```text
-├── docs/               # Product, architecture, database schema, and API specifications
+├── docs/                   # Product, architecture, database schema, and API specifications
 ├── supabase/
-│   ├── config.jsonc    # Supabase CLI configuration
-│   └── migrations/     # Version-controlled PostgreSQL schema & RLS migrations
+│   ├── config.jsonc        # Supabase CLI configuration
+│   └── migrations/         # Version-controlled PostgreSQL schema & RLS migrations
 └── src/
-    ├── proxy.ts        # Next.js 16 request proxy for Supabase session cookie refresh
-    ├── app/            # Next.js App Router pages, layouts, and API Route Handlers
-    ├── components/     # Reusable UI primitives and feature-scoped components
-    ├── hooks/          # Custom React hooks for client-side state and interactions
-    ├── lib/            # Low-level utilities, configuration parsers, and SDK clients
-    ├── services/       # Domain business logic and orchestration (notes, search, AI)
-    └── types/          # Shared TypeScript interfaces, DTOs, and domain models
+    ├── proxy.ts            # Next.js 16 request proxy for session refresh & route gating
+    ├── app/                # App Router pages, layouts, route handlers, and routing
+    ├── components/
+    │   └── ui/             # Reusable cross-feature UI primitives (icons, empty states)
+    ├── features/           # Feature-scoped frontend components, config, hooks, & feature types
+    │   ├── auth/
+    │   └── dashboard/
+    ├── services/           # Server-side business logic & orchestration ("use server" actions, domain services)
+    │   └── auth/
+    ├── lib/                # Infrastructure, Supabase clients, future Gemini integration, & pure utilities
+    │   ├── auth/
+    │   └── supabase/
+    └── types/              # Shared cross-feature TypeScript types
 ```
 
-> Directories under `src/` are created incrementally as features are introduced.
-
-### Dependency Flow
-
-- `app/` may import from `components/`, `hooks/`, `services/`, `lib/`, and `types/`.
-- `components/` and `hooks/` should remain presentation/UI focused and delegate domain operations to `services/`.
-- `services/` encapsulate business rules and coordinate calls to `lib/` (e.g., Supabase or future Gemini clients).
-- `lib/` provides stateless helpers and thin SDK wrappers without owning UI state.
-- `types/` contains pure TypeScript definitions with zero runtime dependencies.
+> New feature folders (e.g., `features/library/`, `features/chat/`, `services/documents/`, `lib/gemini/`) are created incrementally as those capabilities are implemented—never as empty placeholders.
 
 ---
 
-## Rendering & Boundary Strategy
+## Layer Responsibilities & Dependency Rules
 
-- **Server Components by Default**: Pages and layouts in `src/app/` default to React Server Components to minimize client bundle size.
-- **Client Components (`"use client"`)**: Isolated to interactive UI leaves inside `src/components/` or `src/hooks/`.
-- **Server-Only Secrets**: Sensitive server-only keys (such as the planned `GEMINI_API_KEY`) must only ever be read in server-side contexts (Route Handlers, Server Actions, or Server Components)—never exposed to client bundles.
+| Layer | Responsibility | Allowed Imports |
+| --- | --- | --- |
+| `src/app/` | Routes, Server/Client page shells, layouts, Route Handlers | `features/`, `components/ui/`, `services/`, `lib/`, `types/` |
+| `src/features/<feature>/` | Feature-specific UI components, hooks, config, and feature-local types | `components/ui/`, `services/` (`"use server"` actions), client-safe `lib/`, `types/`, own feature modules |
+| `src/components/ui/` | Reusable, domain-agnostic UI primitives | `types/` (and other `components/ui/`) |
+| `src/services/` | Server-side business logic, validation, and orchestration | `lib/`, `types/` |
+| `src/lib/` | Infrastructure wrappers (Supabase clients, future Gemini client) and pure utilities | `types/` (and sibling `lib/` helpers) |
+| `src/types/` | Genuinely shared cross-feature TypeScript types | Other `types/` only (zero runtime dependencies) |
+
+### Type Placement Rule
+- Keep genuinely shared types (such as `AppIconName`, `AuthActionState`, or shared cross-feature domain contracts) in `src/types/`.
+- Keep feature-specific types inside `src/features/<feature>/types.ts` when new features are built.
+
+---
+
+## Server / Client Boundary Strategy
+
+- **Server Components by Default**: Pages and layouts in `src/app/` default to React Server Components to minimize client bundles and enforce server-side checks (e.g., `supabase.auth.getUser()` in `src/app/dashboard/layout.tsx`).
+- **Client Components (`"use client"`)**: Isolated to interactive UI leaves inside `src/features/*/components/` (forms, sign-out button, responsive sidebar drawer).
+- **Server-Only Protection (`import "server-only"`)**:
+  - Protect strictly server-only infrastructure and domain service modules (especially future `src/lib/gemini/*`, document-parsing, and embedding services) with `import "server-only"` when introducing those modules (alongside the `server-only` package).
+  - Do **not** add `import "server-only"` to `"use server"` Server Action files imported by Client Components (e.g., `src/services/auth/actions.ts`), or to shared client/server helpers such as `src/lib/supabase/env.ts` (imported by `src/lib/supabase/client.ts`).
+- **Server-Only Secrets**: Sensitive server-only keys (such as the planned `GEMINI_API_KEY`) must only ever be read in server-side contexts—never exposed to client bundles.
 
 ---
 
@@ -47,6 +65,6 @@ Second Brain follows a modular Next.js App Router architecture with strict separ
 
 - **Supabase (`src/lib/supabase/`, `src/proxy.ts`, `supabase/migrations/`)**:
   - Browser client (`client.ts`) and cookie-aware server client (`server.ts`) built with `@supabase/ssr` using `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-  - Next.js 16 `src/proxy.ts` invokes `updateSession()` (`supabase.auth.getClaims()`) to refresh auth session cookies across requests.
-  - Database access relies on user-scoped Row-Level Security (RLS) policies and composite foreign-key constraints rather than privileged service-role keys.
+  - Next.js 16 `src/proxy.ts` invokes `updateSession()` (`supabase.auth.getClaims()`) to refresh auth session cookies and enforce route redirects cleanly.
+  - Database access relies on user-scoped Row-Level Security (RLS) policies, explicit least-privilege table `GRANT`s, and composite foreign-key constraints rather than privileged service-role keys.
 - **Gemini API (`src/lib/gemini/` & `src/services/ai/`, planned)**: Server-side only orchestration for text generation, summarization, and 768-dimensional embedding generation.

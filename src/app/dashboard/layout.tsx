@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
-import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { redirect } from "next/navigation";
+import { DashboardShell } from "@/features/dashboard/components/dashboard-shell";
+import { getSupabaseEnv } from "@/lib/supabase/env";
+import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Dashboard · Second Brain",
@@ -7,10 +10,26 @@ export const metadata: Metadata = {
     "Workspace shell for Second Brain — personal AI-powered knowledge management.",
 };
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <DashboardShell>{children}</DashboardShell>;
+  if (!getSupabaseEnv()) {
+    redirect("/login?error=unconfigured");
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user) {
+    redirect("/login");
+  }
+
+  return (
+    <DashboardShell userEmail={user.email ?? null}>{children}</DashboardShell>
+  );
 }

@@ -6,17 +6,18 @@ import {
   BrainIcon,
   CloseIcon,
   MenuIcon,
-} from "@/components/dashboard/icons";
-import { SidebarContent } from "@/components/dashboard/sidebar";
+} from "@/components/ui/icons";
+import { SidebarContent } from "@/features/dashboard/components/sidebar";
 
 interface DashboardShellProps {
+  readonly userEmail: string | null;
   readonly children: React.ReactNode;
 }
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function DashboardShell({ children }: DashboardShellProps) {
+export function DashboardShell({ userEmail, children }: DashboardShellProps) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -80,7 +81,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         aria-label="Primary sidebar"
         className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-zinc-800/80 lg:bg-zinc-950"
       >
-        <SidebarContent />
+        <SidebarContent userEmail={userEmail} />
       </aside>
 
       {/* Mobile & tablet slide-over drawer */}
@@ -111,7 +112,10 @@ export function DashboardShell({ children }: DashboardShellProps) {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto">
-              <SidebarContent onNavigate={() => setIsDrawerOpen(false)} />
+              <SidebarContent
+                userEmail={userEmail}
+                onNavigate={() => setIsDrawerOpen(false)}
+              />
             </div>
           </div>
         </div>

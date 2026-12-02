@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { EmptyState } from "@/components/dashboard/empty-state";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export function RecentDocuments() {
   return (

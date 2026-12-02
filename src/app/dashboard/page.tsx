@@ -1,7 +1,7 @@
-import { DashboardHeader } from "@/components/dashboard/dashboard-header";
-import { QuickActions } from "@/components/dashboard/quick-actions";
-import { RecentDocuments } from "@/components/dashboard/recent-documents";
-import { StatCard } from "@/components/dashboard/stat-card";
+import { DashboardHeader } from "@/features/dashboard/components/dashboard-header";
+import { QuickActions } from "@/features/dashboard/components/quick-actions";
+import { RecentDocuments } from "@/features/dashboard/components/recent-documents";
+import { StatCard } from "@/features/dashboard/components/stat-card";
 import type { DashboardStat } from "@/types/dashboard";
 
 const DEMO_STATS: readonly DashboardStat[] = [

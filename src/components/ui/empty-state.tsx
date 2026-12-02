@@ -1,9 +1,9 @@
 import Link from "next/link";
-import type { DashboardIconName } from "@/types/dashboard";
-import { DashboardIcon } from "@/components/dashboard/icons";
+import { AppIcon } from "@/components/ui/icons";
+import type { AppIconName } from "@/types/ui";
 
 interface EmptyStateProps {
-  readonly icon: DashboardIconName;
+  readonly icon: AppIconName;
   readonly title: string;
   readonly description: string;
   readonly badge?: string;
@@ -22,7 +22,7 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center">
       <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-500/25 bg-indigo-500/10 text-indigo-400">
-        <DashboardIcon name={icon} className="h-5 w-5" />
+        <AppIcon name={icon} className="h-5 w-5" />
       </div>
 
       {badge ? (

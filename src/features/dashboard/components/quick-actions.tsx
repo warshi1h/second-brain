@@ -1,5 +1,5 @@
 import type { QuickActionItem } from "@/types/dashboard";
-import { DashboardIcon } from "@/components/dashboard/icons";
+import { AppIcon } from "@/components/ui/icons";
 
 const QUICK_ACTIONS: readonly QuickActionItem[] = [
   {
@@ -46,7 +46,7 @@ export function QuickActions() {
           >
             <div className="flex items-start gap-3.5">
               <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-indigo-500/20 bg-indigo-500/10 text-indigo-400/80">
-                <DashboardIcon name={action.icon} className="h-4 w-4" />
+                <AppIcon name={action.icon} className="h-4 w-4" />
               </span>
               <div className="space-y-1">
                 <span className="block text-sm font-medium text-zinc-200">

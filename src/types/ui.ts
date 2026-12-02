@@ -1,0 +1,15 @@
+export type AppIconName =
+  | "brain"
+  | "overview"
+  | "library"
+  | "chat"
+  | "settings"
+  | "search"
+  | "document"
+  | "upload"
+  | "plus"
+  | "menu"
+  | "close"
+  | "sparkles"
+  | "logout"
+  | "user";

@@ -1,5 +1,5 @@
-import { DashboardHeader } from "@/components/dashboard/dashboard-header";
-import { EmptyState } from "@/components/dashboard/empty-state";
+import { DashboardHeader } from "@/features/dashboard/components/dashboard-header";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default function LibraryPage() {
   return (

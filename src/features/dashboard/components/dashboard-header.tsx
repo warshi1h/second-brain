@@ -1,4 +1,4 @@
-import { SearchIcon } from "@/components/dashboard/icons";
+import { SearchIcon } from "@/components/ui/icons";
 
 interface DashboardHeaderProps {
   readonly title: string;

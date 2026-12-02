@@ -1,21 +1,9 @@
-export type DashboardIconName =
-  | "brain"
-  | "overview"
-  | "library"
-  | "chat"
-  | "settings"
-  | "search"
-  | "document"
-  | "upload"
-  | "plus"
-  | "menu"
-  | "close"
-  | "sparkles";
+import type { AppIconName } from "@/types/ui";
 
 export interface NavItem {
   readonly label: string;
   readonly href: string;
-  readonly icon: DashboardIconName;
+  readonly icon: AppIconName;
 }
 
 export interface DashboardStat {
@@ -24,7 +12,7 @@ export interface DashboardStat {
   readonly value: number;
   readonly statusLabel: string;
   readonly description: string;
-  readonly icon: DashboardIconName;
+  readonly icon: AppIconName;
 }
 
 export interface QuickActionItem {
@@ -32,5 +20,5 @@ export interface QuickActionItem {
   readonly title: string;
   readonly description: string;
   readonly statusLabel: string;
-  readonly icon: DashboardIconName;
+  readonly icon: AppIconName;
 }

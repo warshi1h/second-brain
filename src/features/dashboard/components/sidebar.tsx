@@ -2,10 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BrainIcon, DashboardIcon } from "@/components/dashboard/icons";
-import { DASHBOARD_NAV_ITEMS } from "@/components/dashboard/nav-items";
+import { SignOutButton } from "@/features/auth/components/sign-out-button";
+import {
+  AppIcon,
+  BrainIcon,
+  UserIcon,
+} from "@/components/ui/icons";
+import { DASHBOARD_NAV_ITEMS } from "@/features/dashboard/nav-items";
 
 interface SidebarContentProps {
+  readonly userEmail: string | null;
   readonly onNavigate?: () => void;
 }
 
@@ -16,7 +22,10 @@ function isRouteActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function SidebarContent({ onNavigate }: SidebarContentProps) {
+export function SidebarContent({
+  userEmail,
+  onNavigate,
+}: SidebarContentProps) {
   const pathname = usePathname();
 
   return (
@@ -59,7 +68,7 @@ export function SidebarContent({ onNavigate }: SidebarContentProps) {
                     : "border-transparent text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
                 }`}
               >
-                <DashboardIcon
+                <AppIcon
                   name={item.icon}
                   className={`h-4 w-4 shrink-0 ${
                     isActive ? "text-indigo-400" : "text-zinc-500"
@@ -73,12 +82,25 @@ export function SidebarContent({ onNavigate }: SidebarContentProps) {
       </div>
 
       <div className="space-y-3 px-2">
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-3">
-          <p className="text-xs font-medium text-zinc-300">UI Shell Preview</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
-            Local workspace shell. Storage and AI features are not connected
-            yet.
-          </p>
+        <div className="space-y-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-indigo-500/25 bg-indigo-500/10 text-indigo-400">
+              <UserIcon className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-zinc-400">
+                Signed in as
+              </p>
+              <p
+                className="truncate text-xs font-medium text-zinc-200"
+                title={userEmail ?? undefined}
+              >
+                {userEmail ?? "Authenticated user"}
+              </p>
+            </div>
+          </div>
+
+          <SignOutButton />
         </div>
 
         <Link

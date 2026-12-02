@@ -1,5 +1,5 @@
 import type { DashboardStat } from "@/types/dashboard";
-import { DashboardIcon } from "@/components/dashboard/icons";
+import { AppIcon } from "@/components/ui/icons";
 
 interface StatCardProps {
   readonly stat: DashboardStat;
@@ -22,7 +22,7 @@ export function StatCard({ stat }: StatCardProps) {
         </div>
 
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-indigo-400">
-          <DashboardIcon name={stat.icon} className="h-5 w-5" />
+          <AppIcon name={stat.icon} className="h-5 w-5" />
         </span>
       </div>
 
