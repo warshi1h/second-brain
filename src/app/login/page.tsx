@@ -11,6 +11,8 @@ export const metadata: Metadata = {
 const LOGIN_ERROR_MESSAGES: Record<string, string> = {
   confirmation_failed:
     "Your confirmation link is invalid or has expired. Please sign in or request a new confirmation email.",
+  session_expired:
+    "Your session has expired or is no longer valid. Please sign in again.",
   unconfigured:
     "Authentication is not configured yet. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local.",
 };

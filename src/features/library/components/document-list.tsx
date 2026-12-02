@@ -1,0 +1,253 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  DocumentIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  TrashIcon,
+} from "@/components/ui/icons";
+import { DeleteDocumentDialog } from "@/features/library/components/delete-document-dialog";
+import { formatFileSize } from "@/lib/documents/validation";
+import type { DocumentRecord, DocumentStatus } from "@/types/documents";
+
+interface DocumentListProps {
+  readonly documents: readonly DocumentRecord[];
+}
+
+const STATUS_BADGE_CLASSES: Record<DocumentStatus, string> = {
+  ready: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
+  uploading: "border-indigo-500/25 bg-indigo-500/10 text-indigo-300",
+  processing: "border-amber-500/25 bg-amber-500/10 text-amber-300",
+  failed: "border-rose-500/25 bg-rose-500/10 text-rose-300",
+};
+
+const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export function DocumentList({ documents }: DocumentListProps) {
+  const router = useRouter();
+  const [pendingDelete, setPendingDelete] = useState<DocumentRecord | null>(
+    null,
+  );
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
+
+  const handleOpenSignedUrl = async (
+    doc: DocumentRecord,
+    download: boolean,
+  ) => {
+    setActionError(null);
+    setLoadingDocId(doc.id);
+
+    try {
+      const query = download ? "?download=1" : "";
+      const response = await fetch(
+        `/api/documents/${encodeURIComponent(doc.id)}/download${query}`,
+        { cache: "no-store" },
+      );
+      const payload = (await response.json()) as {
+        url?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.url) {
+        throw new Error(payload.error ?? "Failed to open document.");
+      }
+
+      if (download) {
+        const link = document.createElement("a");
+        link.href = payload.url;
+        link.download = doc.fileName;
+        link.rel = "noopener noreferrer";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } else {
+        window.open(payload.url, "_blank", "noopener,noreferrer");
+      }
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "Unable to access this document right now.",
+      );
+    } finally {
+      setLoadingDocId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeleteError(null);
+
+    try {
+      const response = await fetch(
+        `/api/documents/${encodeURIComponent(pendingDelete.id)}`,
+        {
+          method: "DELETE",
+        },
+      );
+      const payload = (await response.json()) as { error?: string };
+
+      if (!response.ok) {
+        throw new Error(payload.error ?? "Failed to delete document.");
+      }
+
+      setPendingDelete(null);
+      router.refresh();
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error
+          ? error.message
+          : "Failed to delete document. Please retry.",
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    <section aria-labelledby="library-documents-heading" className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2
+          id="library-documents-heading"
+          className="text-sm font-semibold tracking-tight text-zinc-200"
+        >
+          Your Documents ({documents.length})
+        </h2>
+      </div>
+
+      {actionError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200"
+        >
+          {actionError}
+        </div>
+      ) : null}
+
+      {documents.length === 0 ? (
+        <EmptyState
+          icon="library"
+          title="No PDFs uploaded yet"
+          description="Upload your first PDF above to store it privately in your Second Brain library."
+        />
+      ) : (
+        <ul className="divide-y divide-zinc-800/80 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/50">
+          {documents.map((doc) => {
+            const isReady = doc.status === "ready";
+            const isBusy = loadingDocId === doc.id;
+
+            return (
+              <li
+                key={doc.id}
+                className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+              >
+                <div className="flex min-w-0 items-start gap-3.5">
+                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-indigo-400">
+                    <DocumentIcon className="h-4 w-4" />
+                  </span>
+
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-medium text-zinc-100">
+                        {doc.title}
+                      </p>
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium capitalize ${STATUS_BADGE_CLASSES[doc.status]}`}
+                      >
+                        {doc.status}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+                      <span className="truncate">{doc.fileName}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatFileSize(doc.fileSize)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {DATE_FORMATTER.format(new Date(doc.createdAt))}
+                      </span>
+                    </div>
+
+                    {doc.status === "failed" && doc.errorMessage ? (
+                      <p className="text-xs text-rose-400">
+                        {doc.errorMessage}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!isReady || isBusy}
+                    onClick={() => handleOpenSignedUrl(doc, false)}
+                    aria-label={`View ${doc.title}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                  >
+                    <ExternalLinkIcon className="h-3.5 w-3.5" />
+                    <span>View</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!isReady || isBusy}
+                    onClick={() => handleOpenSignedUrl(doc, true)}
+                    aria-label={`Download ${doc.title}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                  >
+                    <DownloadIcon className="h-3.5 w-3.5" />
+                    <span>Download</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setPendingDelete(doc);
+                    }}
+                    aria-label={`Delete ${doc.title}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition-colors hover:border-rose-400/50 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                  >
+                    <TrashIcon className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {pendingDelete ? (
+        <DeleteDocumentDialog
+          documentTitle={pendingDelete.title}
+          isDeleting={isDeleting}
+          errorMessage={deleteError}
+          onConfirm={handleConfirmDelete}
+          onCancel={() => {
+            if (!isDeleting) {
+              setPendingDelete(null);
+              setDeleteError(null);
+            }
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

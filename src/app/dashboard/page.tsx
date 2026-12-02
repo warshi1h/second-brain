@@ -2,28 +2,35 @@ import { DashboardHeader } from "@/features/dashboard/components/dashboard-heade
 import { QuickActions } from "@/features/dashboard/components/quick-actions";
 import { RecentDocuments } from "@/features/dashboard/components/recent-documents";
 import { StatCard } from "@/features/dashboard/components/stat-card";
+import { getUserDashboardDocumentSummary } from "@/services/documents/queries";
 import type { DashboardStat } from "@/types/dashboard";
 
-const DEMO_STATS: readonly DashboardStat[] = [
-  {
-    id: "documents",
-    label: "Documents",
-    value: 0,
-    statusLabel: "Demo state",
-    description: "Placeholder count. No database or storage connected.",
-    icon: "document",
-  },
-  {
-    id: "conversations",
-    label: "Conversations",
-    value: 0,
-    statusLabel: "Demo state",
-    description: "Placeholder count. No AI session history connected.",
-    icon: "chat",
-  },
-] as const;
+export default async function DashboardOverviewPage() {
+  const { documentCount, recentDocuments } =
+    await getUserDashboardDocumentSummary();
 
-export default function DashboardOverviewPage() {
+  const stats: readonly DashboardStat[] = [
+    {
+      id: "documents",
+      label: "Documents",
+      value: documentCount,
+      statusLabel: "Private library",
+      description:
+        documentCount === 1
+          ? "1 PDF stored in your private library."
+          : `${documentCount} PDFs stored in your private library.`,
+      icon: "document",
+    },
+    {
+      id: "conversations",
+      label: "Conversations",
+      value: 0,
+      statusLabel: "Demo state",
+      description: "Placeholder count. AI chat history is not connected yet.",
+      icon: "chat",
+    },
+  ];
+
   return (
     <div className="space-y-8">
       <DashboardHeader
@@ -40,11 +47,13 @@ export default function DashboardOverviewPage() {
           >
             Workspace Summary
           </h2>
-          <span className="text-xs text-zinc-500">Demo values only</span>
+          <span className="text-xs text-zinc-500">
+            Live documents · Demo chat metrics
+          </span>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          {DEMO_STATS.map((stat) => (
+          {stats.map((stat) => (
             <StatCard key={stat.id} stat={stat} />
           ))}
         </div>
@@ -52,7 +61,7 @@ export default function DashboardOverviewPage() {
 
       <QuickActions />
 
-      <RecentDocuments />
+      <RecentDocuments documents={recentDocuments} />
     </div>
   );
 }

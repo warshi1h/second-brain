@@ -26,7 +26,7 @@ export default async function DashboardLayout({
   } = await supabase.auth.getUser();
 
   if (error || !user) {
-    redirect("/login");
+    redirect("/login?error=session_expired");
   }
 
   return (

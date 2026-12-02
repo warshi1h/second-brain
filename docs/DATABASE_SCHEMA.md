@@ -169,3 +169,20 @@ For an MVP personal knowledge base (hundreds to tens of thousands of chunks per 
 | `conversations` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `messages` | `USING` | `WITH CHECK` | — *(append-only)* | `USING` |
 | `message_sources` | `USING` | `WITH CHECK` | — *(immutable)* | `USING` |
+
+---
+
+## Supabase Storage (`documents` Bucket)
+
+> **Migration File**: [`supabase/migrations/20261202120500_storage_documents_bucket.sql`](../supabase/migrations/20261202120500_storage_documents_bucket.sql)
+
+- **Bucket ID / Name**: `documents`
+- **Visibility**: Private (`public = false`)
+- **Size Limit**: 25 MiB (`26214400` bytes)
+- **Allowed MIME Types**: `['application/pdf']`
+- **Canonical Object Path**: `<user_id>/<document_id>/<safe_filename>.pdf`
+- **Storage Object Policies (`storage.objects`, `TO authenticated` only)**:
+  - `documents_storage_select_own` (`SELECT`): `bucket_id = 'documents' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text`
+  - `documents_storage_insert_own` (`INSERT`): `bucket_id = 'documents' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text AND array_length(storage.foldername(name), 1) = 2 AND lower(storage.extension(name)) = 'pdf'`
+  - `documents_storage_delete_own` (`DELETE`): `bucket_id = 'documents' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text`
+  - No `UPDATE` policy (prevents overwriting existing PDFs) and no `anon` policies.

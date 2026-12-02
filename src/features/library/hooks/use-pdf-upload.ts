@@ -1,0 +1,293 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useRef, useState } from "react";
+import {
+  INITIAL_UPLOAD_STATE,
+  type UploadState,
+} from "@/features/library/types";
+import { MAX_PDF_SIZE_BYTES, PDF_MIME_TYPE } from "@/lib/documents/constants";
+import {
+  formatFileSize,
+  hasPdfMagicBytes,
+} from "@/lib/documents/validation";
+import type { PreparedUpload } from "@/types/documents";
+
+function uploadFileViaSignedUrl(
+  signedUrl: string,
+  file: File,
+  onProgress: (percent: number) => void,
+  onXhrCreated: (xhr: XMLHttpRequest) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    onXhrCreated(xhr);
+
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        const percent = Math.min(
+          100,
+          Math.round((event.loaded * 100) / event.total),
+        );
+        onProgress(percent);
+      }
+    });
+
+    xhr.addEventListener("load", () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(100);
+        resolve();
+        return;
+      }
+
+      let message = `Storage upload failed (${xhr.status}).`;
+      try {
+        const parsed = JSON.parse(xhr.responseText) as {
+          message?: unknown;
+          error?: unknown;
+        };
+        if (typeof parsed.message === "string" && parsed.message.length > 0) {
+          message = parsed.message;
+        } else if (
+          typeof parsed.error === "string" &&
+          parsed.error.length > 0
+        ) {
+          message = parsed.error;
+        }
+      } catch {
+        // Keep generic message when Storage returns non-JSON response.
+      }
+      reject(new Error(message));
+    });
+
+    xhr.addEventListener("error", () => {
+      reject(new Error("Network error while uploading PDF to storage."));
+    });
+
+    xhr.addEventListener("abort", () => {
+      reject(new DOMException("Upload canceled.", "AbortError"));
+    });
+
+    // Supabase signed upload endpoint uses raw binary PUT with Content-Type.
+    xhr.open("PUT", signedUrl, true);
+    xhr.setRequestHeader("Content-Type", PDF_MIME_TYPE);
+    xhr.setRequestHeader("x-upsert", "false");
+    xhr.send(file);
+  });
+}
+
+async function notifyUploadAbort(
+  documentId: string,
+  options: { reason?: string; removeRecord?: boolean },
+) {
+  try {
+    await fetch(`/api/documents/${encodeURIComponent(documentId)}/abort`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    });
+  } catch {
+    // Best-effort cleanup; user can also remove failed rows manually.
+  }
+}
+
+export function usePdfUpload() {
+  const router = useRouter();
+  const [uploadState, setUploadState] = useState<UploadState>(
+    INITIAL_UPLOAD_STATE,
+  );
+  const activeXhrRef = useRef<XMLHttpRequest | null>(null);
+  const isBusyRef = useRef(false);
+
+  const isUploading =
+    uploadState.phase === "validating" ||
+    uploadState.phase === "preparing" ||
+    uploadState.phase === "uploading" ||
+    uploadState.phase === "finalizing";
+
+  const cancelUpload = useCallback(() => {
+    activeXhrRef.current?.abort();
+  }, []);
+
+  const resetFeedback = useCallback(() => {
+    if (!isBusyRef.current) {
+      setUploadState(INITIAL_UPLOAD_STATE);
+    }
+  }, []);
+
+  const uploadPdf = useCallback(
+    async (file: File) => {
+      if (isBusyRef.current) {
+        return;
+      }
+
+      isBusyRef.current = true;
+      setUploadState({
+        phase: "validating",
+        progress: 0,
+        fileName: file.name,
+        message: null,
+      });
+
+      let preparedDocumentId: string | null = null;
+
+      try {
+        if (!/\.pdf$/i.test(file.name)) {
+          throw new Error("Only PDF files (.pdf) are supported.");
+        }
+
+        if (file.type && file.type !== PDF_MIME_TYPE) {
+          throw new Error(
+            "Invalid file type. Only application/pdf files are supported.",
+          );
+        }
+
+        if (file.size <= 0) {
+          throw new Error("Selected PDF file is empty.");
+        }
+
+        if (file.size > MAX_PDF_SIZE_BYTES) {
+          throw new Error(
+            `File exceeds the maximum allowed size of ${formatFileSize(MAX_PDF_SIZE_BYTES)}.`,
+          );
+        }
+
+        const headerBytes = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+        if (!hasPdfMagicBytes(headerBytes)) {
+          throw new Error(
+            "Selected file is not a valid PDF (missing %PDF- header).",
+          );
+        }
+
+        setUploadState({
+          phase: "preparing",
+          progress: 0,
+          fileName: file.name,
+          message: "Preparing secure upload...",
+        });
+
+        const prepareResponse = await fetch("/api/documents/prepare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: file.name,
+            fileSize: file.size,
+            mimeType: PDF_MIME_TYPE,
+          }),
+        });
+
+        const preparePayload = (await prepareResponse.json()) as
+          | PreparedUpload
+          | { error?: string };
+
+        if (!prepareResponse.ok || !("signedUrl" in preparePayload)) {
+          throw new Error(
+            "error" in preparePayload && preparePayload.error
+              ? preparePayload.error
+              : "Failed to prepare document upload.",
+          );
+        }
+
+        preparedDocumentId = preparePayload.documentId;
+
+        setUploadState({
+          phase: "uploading",
+          progress: 0,
+          fileName: file.name,
+          message: "Uploading PDF to private storage...",
+        });
+
+        await uploadFileViaSignedUrl(
+          preparePayload.signedUrl,
+          file,
+          (percent) => {
+            setUploadState((prev) =>
+              prev.phase === "uploading"
+                ? { ...prev, progress: percent }
+                : prev,
+            );
+          },
+          (xhr) => {
+            activeXhrRef.current = xhr;
+          },
+        );
+        activeXhrRef.current = null;
+
+        setUploadState({
+          phase: "finalizing",
+          progress: 100,
+          fileName: file.name,
+          message: "Verifying uploaded PDF...",
+        });
+
+        const finalizeResponse = await fetch(
+          `/api/documents/${encodeURIComponent(preparedDocumentId)}/finalize`,
+          {
+            method: "POST",
+          },
+        );
+
+        const finalizePayload = (await finalizeResponse.json()) as {
+          error?: string;
+        };
+
+        if (!finalizeResponse.ok) {
+          throw new Error(
+            finalizePayload.error ?? "Failed to finalize uploaded document.",
+          );
+        }
+
+        setUploadState({
+          phase: "success",
+          progress: 100,
+          fileName: file.name,
+          message: `"${file.name}" uploaded and ready in your library.`,
+        });
+        router.refresh();
+      } catch (error) {
+        activeXhrRef.current = null;
+        const isAbort =
+          error instanceof DOMException && error.name === "AbortError";
+
+        if (preparedDocumentId) {
+          await notifyUploadAbort(preparedDocumentId, {
+            removeRecord: isAbort,
+            reason:
+              error instanceof Error ? error.message : "Upload interrupted.",
+          });
+          router.refresh();
+        }
+
+        if (isAbort) {
+          setUploadState({
+            phase: "idle",
+            progress: 0,
+            fileName: null,
+            message: null,
+          });
+        } else {
+          setUploadState({
+            phase: "error",
+            progress: 0,
+            fileName: file.name,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Upload failed. Please try again.",
+          });
+        }
+      } finally {
+        isBusyRef.current = false;
+      }
+    },
+    [router],
+  );
+
+  return {
+    uploadState,
+    isUploading,
+    uploadPdf,
+    cancelUpload,
+    resetFeedback,
+  };
+}

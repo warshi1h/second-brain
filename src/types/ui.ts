@@ -12,4 +12,7 @@ export type AppIconName =
   | "close"
   | "sparkles"
   | "logout"
-  | "user";
+  | "user"
+  | "trash"
+  | "external-link"
+  | "download";

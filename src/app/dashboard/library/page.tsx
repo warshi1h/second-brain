@@ -1,23 +1,18 @@
 import { DashboardHeader } from "@/features/dashboard/components/dashboard-header";
-import { EmptyState } from "@/components/ui/empty-state";
+import { LibraryWorkspace } from "@/features/library/components/library-workspace";
+import { listUserDocuments } from "@/services/documents/queries";
 
-export default function LibraryPage() {
+export default async function LibraryPage() {
+  const documents = await listUserDocuments();
+
   return (
     <div className="space-y-8">
       <DashboardHeader
         title="My Library"
-        description="Browse, filter, and organize your saved notes, clips, and uploaded documents."
-        showSearch
+        description="Upload, view, download, and manage your private PDF knowledge library."
       />
 
-      <EmptyState
-        icon="library"
-        badge="Coming Soon"
-        title="Your knowledge library is empty"
-        description="Document storage, tagging, and file uploads will be connected in an upcoming milestone."
-        actionHref="/dashboard"
-        actionLabel="Back to Overview"
-      />
+      <LibraryWorkspace documents={documents} />
     </div>
   );
 }

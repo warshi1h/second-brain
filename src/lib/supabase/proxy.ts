@@ -20,13 +20,17 @@ export async function updateSession(request: NextRequest) {
   });
 
   const pathname = request.nextUrl.pathname;
+  const isServerAction =
+    request.method === "POST" && request.headers.has("next-action");
   const isDashboardRoute =
     pathname === "/dashboard" || pathname.startsWith("/dashboard/");
   const isAuthRoute = pathname === "/login" || pathname === "/signup";
+  const hasSessionExpiredNotice =
+    request.nextUrl.searchParams.get("error") === "session_expired";
 
   const env = getSupabaseEnv();
   if (!env) {
-    if (isDashboardRoute) {
+    if (!isServerAction && isDashboardRoute) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("error", "unconfigured");
       return NextResponse.redirect(loginUrl);
@@ -56,7 +60,7 @@ export async function updateSession(request: NextRequest) {
   const { data, error } = await supabase.auth.getClaims();
   const isAuthenticated = !error && Boolean(data?.claims);
 
-  if (!isAuthenticated && isDashboardRoute) {
+  if (!isServerAction && !isAuthenticated && isDashboardRoute) {
     const loginUrl = new URL("/login", request.url);
     const nextTarget = sanitizeNextPath(
       `${pathname}${request.nextUrl.search}`,
@@ -66,7 +70,12 @@ export async function updateSession(request: NextRequest) {
     return redirectWithCookies(loginUrl, supabaseResponse);
   }
 
-  if (isAuthenticated && isAuthRoute) {
+  if (
+    !isServerAction &&
+    isAuthenticated &&
+    isAuthRoute &&
+    !hasSessionExpiredNotice
+  ) {
     const safeNext = sanitizeNextPath(
       request.nextUrl.searchParams.get("next"),
       "/dashboard",
