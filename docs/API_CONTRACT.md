@@ -23,10 +23,13 @@
 - `GET /api/documents/[id]/download` — Verify ownership and `status = 'ready'`, returning a 60-second signed Storage URL (`?download=1` adds attachment filename disposition).
 - `DELETE /api/documents/[id]` — Delete the Storage object first (tolerating already-absent objects for retry safety) and delete the `public.documents` record.
 
+### Document Extraction (Task 008)
+- `POST /api/documents/[id]/process` — Atomically claim a `ready` or `failed` document (or reclaim a stale `processing` lock older than 3 minutes) with a `processing_attempt_id` fencing token, download the private PDF under user RLS, extract per-page text with `unpdf` (bounded by page count, pixel area, UTF-8 text byte limits, and timeout guards), and atomically replace `public.document_pages` rows via `public.replace_document_pages` (`200 OK` with `{ document, extraction: { pageCount, totalCharCount, totalBytes, warning } }`, `409 Conflict` if already processing/superseded, `422` for unprocessable PDFs, `504` on timeout).
+
 ---
 
 ## Planned Endpoints (Future Phases)
 
-- `POST /api/documents/[id]/ingest` — Extract PDF text, chunk content, and generate 768-dimensional embeddings via Gemini.
+- `POST /api/documents/[id]/chunk` — Chunk extracted `document_pages` text and generate 768-dimensional embeddings via Gemini.
 - `POST /api/search` — Hybrid keyword + vector similarity search across `document_chunks`.
 - `POST /api/ai/ask` — Grounded Q&A with source citations (`conversations`, `messages`, `message_sources`).

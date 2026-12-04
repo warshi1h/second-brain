@@ -1,7 +1,9 @@
 # Second Brain — Database Schema
 
-> **Migration File**: [`supabase/migrations/20261202055825_initial_schema.sql`](../supabase/migrations/20261202055825_initial_schema.sql)  
-> **Status**: Version-controlled SQL migration authored (Task 004). Not yet pushed to the remote Supabase database.
+> **Migration Files**:
+> - [`supabase/migrations/20261202055825_initial_schema.sql`](../supabase/migrations/20261202055825_initial_schema.sql) (Initial schema — Task 004)
+> - [`supabase/migrations/20261202120500_storage_documents_bucket.sql`](../supabase/migrations/20261202120500_storage_documents_bucket.sql) (Private Storage bucket & policies — Task 007)
+> - [`supabase/migrations/20261204101500_document_pages.sql`](../supabase/migrations/20261204101500_document_pages.sql) (`document_pages`, `processing_attempt_id`, atomic `replace_document_pages` RPC — Task 008; local migration not yet pushed to remote DB)
 
 ---
 
@@ -21,6 +23,7 @@
 ```text
 auth.users (id)
   ├──< documents (id, user_id)
+  │      ├──< document_pages (id, document_id, user_id)
   │      └──< document_chunks (id, document_id, user_id)
   └──< conversations (id, user_id)
          └──< messages (id, conversation_id, user_id)
@@ -49,12 +52,33 @@ Stores metadata and processing lifecycle state for user-uploaded documents.
 | `page_count` | `integer` | `CHECK (page_count IS NULL OR page_count >= 0)` |
 | `status` | `text` | `NOT NULL DEFAULT 'uploading' CHECK (status IN ('uploading', 'processing', 'ready', 'failed'))` |
 | `error_message` | `text` | Nullable |
+| `processing_attempt_id` | `uuid` | Nullable fencing token (`CHECK ((status = 'processing' AND processing_attempt_id IS NOT NULL) OR (status <> 'processing' AND processing_attempt_id IS NULL))`) |
 | `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 | `updated_at` | `timestamptz` | `NOT NULL DEFAULT now()` (maintained by `set_documents_updated_at` trigger) |
 
-- **Unique Constraints**:
+- **Unique & Check Constraints**:
   - `documents_user_file_path_key`: `UNIQUE (user_id, file_path)`
   - `documents_id_user_id_key`: `UNIQUE (id, user_id)` (enables composite FK ownership checks)
+  - `documents_processing_attempt_state_chk`: ensures `processing_attempt_id` is non-null if and only if `status = 'processing'`
+
+### 1b. `public.document_pages`
+Stores extracted per-page plain text and character counts for processed PDFs (`Task 008`).
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `uuid` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
+| `document_id` | `uuid` | `NOT NULL` |
+| `user_id` | `uuid` | `NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE` |
+| `page_number` | `integer` | `NOT NULL CHECK (page_number >= 1)` |
+| `content` | `text` | `NOT NULL DEFAULT ''` |
+| `char_count` | `integer` | `NOT NULL DEFAULT 0 CHECK (char_count >= 0)` |
+| `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
+
+- **Foreign Keys, Unique Constraints & Indexes**:
+  - `document_pages_document_user_fkey`: `FOREIGN KEY (document_id, user_id) REFERENCES public.documents(id, user_id) ON DELETE CASCADE`
+  - `document_pages_document_page_key`: `UNIQUE (document_id, page_number)`
+  - `document_pages_user_doc_page_idx`: `(user_id, document_id, page_number ASC)`
+- **Atomic RPC**: `public.replace_document_pages(p_document_id uuid, p_attempt_id uuid, p_page_count integer, p_pages jsonb)` (`SECURITY INVOKER`, `SET search_path = ''`) verifies `processing_attempt_id` under `FOR UPDATE`, validates page payload structure/contiguity/UTF-8 limits (`<= 200` pages, `<= 1 MiB/page`, `<= 5 MiB` total), deletes prior pages, inserts new pages, sets `status = 'ready'`, updates `page_count`, and clears `processing_attempt_id` in one transaction.
 
 ### 2. `public.document_chunks`
 Stores chunked text segments, citation coordinates, and 768-dimensional embeddings.
@@ -156,8 +180,8 @@ For an MVP personal knowledge base (hundreds to tens of thousands of chunks per 
 - **Explicit Table Privileges**:
   - `REVOKE ALL` removes Supabase's default `public`-schema table grants from `PUBLIC`, `anon`, and `authenticated` on all five tables, eliminating unintended `anon` access and extra privileges (`TRUNCATE`, `REFERENCES`, `TRIGGER`).
   - `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated` is granted on mutable tables (`documents`, `document_chunks`, `conversations`).
-  - `GRANT SELECT, INSERT, DELETE ... TO authenticated` is granted on append-only/immutable tables (`messages`, `message_sources`), matching their RLS policy matrix.
-- **RLS Enabled on All Five Tables** (`ENABLE ROW LEVEL SECURITY`).
+  - `GRANT SELECT, INSERT, DELETE ... TO authenticated` is granted on append-only/replace-only tables (`document_pages`, `messages`, `message_sources`), matching their RLS policy matrix.
+- **RLS Enabled on All Six Tables** (`ENABLE ROW LEVEL SECURITY`).
 - **No `anon` Policies**: Every policy is restricted `TO authenticated`.
 - **Identity Predicate**: `(SELECT auth.uid()) = user_id` (initPlan pattern for statement-level evaluation).
 - **Composite Foreign-Key Defense in Depth**: Even if an authenticated user passes their own `user_id` alongside another user's `document_id`, `conversation_id`, `message_id`, or `chunk_id`, PostgreSQL rejects the insert/update at the composite foreign-key level.
@@ -165,6 +189,7 @@ For an MVP personal knowledge base (hundreds to tens of thousands of chunks per 
 | Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` |
 | --- | --- | --- | --- | --- |
 | `documents` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
+| `document_pages` | `USING` | `WITH CHECK` | — *(replace-only via RPC)* | `USING` |
 | `document_chunks` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `conversations` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `messages` | `USING` | `WITH CHECK` | — *(append-only)* | `USING` |

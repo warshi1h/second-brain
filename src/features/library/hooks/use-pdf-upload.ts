@@ -103,7 +103,8 @@ export function usePdfUpload() {
     uploadState.phase === "validating" ||
     uploadState.phase === "preparing" ||
     uploadState.phase === "uploading" ||
-    uploadState.phase === "finalizing";
+    uploadState.phase === "finalizing" ||
+    uploadState.phase === "processing";
 
   const cancelUpload = useCallback(() => {
     activeXhrRef.current?.abort();
@@ -238,12 +239,68 @@ export function usePdfUpload() {
         }
 
         setUploadState({
-          phase: "success",
+          phase: "processing",
           progress: 100,
           fileName: file.name,
-          message: `"${file.name}" uploaded and ready in your library.`,
+          message: "Extracting text from PDF...",
         });
         router.refresh();
+
+        try {
+          const processResponse = await fetch(
+            `/api/documents/${encodeURIComponent(preparedDocumentId)}/process`,
+            {
+              method: "POST",
+            },
+          );
+
+          const processPayload = (await processResponse.json()) as {
+            error?: string;
+            extraction?: {
+              pageCount?: number;
+              warning?: string | null;
+            };
+          };
+
+          if (!processResponse.ok) {
+            setUploadState({
+              phase: "error",
+              progress: 0,
+              fileName: file.name,
+              message:
+                processPayload.error ??
+                "PDF uploaded, but text extraction failed. You can retry from your library.",
+            });
+            router.refresh();
+            return;
+          }
+
+          const pageCount = processPayload.extraction?.pageCount;
+          const pageLabel =
+            typeof pageCount === "number"
+              ? ` (${pageCount} ${pageCount === 1 ? "page" : "pages"})`
+              : "";
+          const warning = processPayload.extraction?.warning;
+
+          setUploadState({
+            phase: "success",
+            progress: 100,
+            fileName: file.name,
+            message: warning
+              ? `"${file.name}" uploaded and processed${pageLabel}. Note: ${warning}`
+              : `"${file.name}" uploaded and processed${pageLabel}.`,
+          });
+          router.refresh();
+        } catch {
+          setUploadState({
+            phase: "error",
+            progress: 0,
+            fileName: file.name,
+            message:
+              "PDF uploaded, but text extraction failed. You can retry from your library.",
+          });
+          router.refresh();
+        }
       } catch (error) {
         activeXhrRef.current = null;
         const isAbort =

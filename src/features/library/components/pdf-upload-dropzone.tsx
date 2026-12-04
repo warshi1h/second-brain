@@ -110,7 +110,11 @@ export function PdfUploadDropzone({
               onClick={openFilePicker}
               className="inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
             >
-              {isUploading ? "Upload in progress..." : "Choose PDF file"}
+              {isUploading
+                ? uploadState.phase === "processing"
+                  ? "Extracting text..."
+                  : "Upload in progress..."
+                : "Choose PDF file"}
             </button>
 
             {uploadState.phase === "uploading" ? (

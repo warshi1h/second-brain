@@ -15,4 +15,5 @@ export type AppIconName =
   | "user"
   | "trash"
   | "external-link"
-  | "download";
+  | "download"
+  | "refresh";

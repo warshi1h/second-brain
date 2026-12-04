@@ -57,8 +57,11 @@ export function RecentDocuments({ documents }: RecentDocumentsProps) {
                     {doc.title}
                   </p>
                   <p className="truncate text-xs text-zinc-400">
-                    {doc.fileName} · {formatFileSize(doc.fileSize)} ·{" "}
-                    {DATE_FORMATTER.format(new Date(doc.createdAt))}
+                    {doc.fileName} · {formatFileSize(doc.fileSize)}
+                    {doc.pageCount !== null
+                      ? ` · ${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}`
+                      : ""}{" "}
+                    · {DATE_FORMATTER.format(new Date(doc.createdAt))}
                   </p>
                 </div>
               </div>

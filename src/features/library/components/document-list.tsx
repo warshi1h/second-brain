@@ -7,6 +7,7 @@ import {
   DocumentIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  RefreshIcon,
   TrashIcon,
 } from "@/components/ui/icons";
 import { DeleteDocumentDialog } from "@/features/library/components/delete-document-dialog";
@@ -39,7 +40,9 @@ export function DocumentList({ documents }: DocumentListProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionWarning, setActionWarning] = useState<string | null>(null);
   const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
+  const [processingDocId, setProcessingDocId] = useState<string | null>(null);
 
   const handleOpenSignedUrl = async (
     doc: DocumentRecord,
@@ -82,6 +85,50 @@ export function DocumentList({ documents }: DocumentListProps) {
       );
     } finally {
       setLoadingDocId(null);
+    }
+  };
+
+  const handleProcessDocument = async (doc: DocumentRecord) => {
+    setActionError(null);
+    setActionWarning(null);
+    setProcessingDocId(doc.id);
+
+    try {
+      const response = await fetch(
+        `/api/documents/${encodeURIComponent(doc.id)}/process`,
+        {
+          method: "POST",
+        },
+      );
+      const payload = (await response.json()) as {
+        error?: string;
+        extraction?: {
+          warning?: string | null;
+        };
+      };
+
+      if (!response.ok) {
+        setActionError(
+          payload.error ?? "Failed to extract text from document.",
+        );
+        router.refresh();
+        return;
+      }
+
+      if (payload.extraction?.warning) {
+        setActionWarning(`${doc.title}: ${payload.extraction.warning}`);
+      }
+
+      router.refresh();
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "Unable to process this document right now.",
+      );
+      router.refresh();
+    } finally {
+      setProcessingDocId(null);
     }
   };
 
@@ -139,6 +186,22 @@ export function DocumentList({ documents }: DocumentListProps) {
         </div>
       ) : null}
 
+      {actionWarning ? (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+        >
+          <span>{actionWarning}</span>
+          <button
+            type="button"
+            onClick={() => setActionWarning(null)}
+            className="shrink-0 font-medium text-amber-300 hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       {documents.length === 0 ? (
         <EmptyState
           icon="library"
@@ -148,8 +211,17 @@ export function DocumentList({ documents }: DocumentListProps) {
       ) : (
         <ul className="divide-y divide-zinc-800/80 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/50">
           {documents.map((doc) => {
-            const isReady = doc.status === "ready";
-            const isBusy = loadingDocId === doc.id;
+            const isExtracting =
+              doc.status === "processing" || processingDocId === doc.id;
+            const effectiveStatus: DocumentStatus = isExtracting
+              ? "processing"
+              : doc.status;
+            const isReady = effectiveStatus === "ready";
+            const isBusy = loadingDocId === doc.id || isExtracting;
+            const needsInitialExtraction =
+              effectiveStatus === "ready" && doc.pageCount === null;
+            const canProcess =
+              needsInitialExtraction || effectiveStatus === "failed";
 
             return (
               <li
@@ -167,23 +239,37 @@ export function DocumentList({ documents }: DocumentListProps) {
                         {doc.title}
                       </p>
                       <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium capitalize ${STATUS_BADGE_CLASSES[doc.status]}`}
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium capitalize ${STATUS_BADGE_CLASSES[effectiveStatus]}`}
                       >
-                        {doc.status}
+                        {effectiveStatus}
                       </span>
+                      {needsInitialExtraction ? (
+                        <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          Text not extracted
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
                       <span className="truncate">{doc.fileName}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatFileSize(doc.fileSize)}</span>
+                      {doc.pageCount !== null ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {doc.pageCount}{" "}
+                            {doc.pageCount === 1 ? "page" : "pages"}
+                          </span>
+                        </>
+                      ) : null}
                       <span aria-hidden="true">·</span>
                       <span>
                         {DATE_FORMATTER.format(new Date(doc.createdAt))}
                       </span>
                     </div>
 
-                    {doc.status === "failed" && doc.errorMessage ? (
+                    {effectiveStatus === "failed" && doc.errorMessage ? (
                       <p className="text-xs text-rose-400">
                         {doc.errorMessage}
                       </p>
@@ -192,6 +278,27 @@ export function DocumentList({ documents }: DocumentListProps) {
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {canProcess ? (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleProcessDocument(doc)}
+                      aria-label={
+                        effectiveStatus === "failed"
+                          ? `Retry extraction for ${doc.title}`
+                          : `Extract text for ${doc.title}`
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                    >
+                      <RefreshIcon className="h-3.5 w-3.5" />
+                      <span>
+                        {effectiveStatus === "failed"
+                          ? "Retry extraction"
+                          : "Extract text"}
+                      </span>
+                    </button>
+                  ) : null}
+
                   <button
                     type="button"
                     disabled={!isReady || isBusy}
