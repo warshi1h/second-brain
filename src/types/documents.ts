@@ -1,5 +1,7 @@
 export type DocumentStatus = "uploading" | "processing" | "ready" | "failed";
 
+export type EmbeddingStatus = "pending" | "processing" | "ready" | "failed";
+
 export interface DocumentRecord {
   readonly id: string;
   readonly title: string;
@@ -10,6 +12,11 @@ export interface DocumentRecord {
   readonly pageCount: number | null;
   readonly status: DocumentStatus;
   readonly errorMessage: string | null;
+  readonly chunkCount: number | null;
+  readonly embeddingStatus: EmbeddingStatus;
+  readonly embeddingError: string | null;
+  readonly embeddingTotalChunks: number | null;
+  readonly embeddedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

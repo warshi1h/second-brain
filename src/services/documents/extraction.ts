@@ -9,6 +9,7 @@ import {
 import { isValidUuid } from "@/lib/documents/validation";
 import { extractPdfPages, PdfExtractionError } from "@/lib/pdf/extract";
 import {
+  DOCUMENT_SELECT_COLUMNS,
   getAuthenticatedContext,
   mapDocumentRow,
 } from "@/services/documents/queries";
@@ -25,9 +26,6 @@ export interface ProcessDocumentResult {
   readonly totalBytes: number;
   readonly warning: string | null;
 }
-
-const DOCUMENT_SELECT_COLUMNS =
-  "id, title, file_name, file_path, mime_type, file_size, page_count, status, error_message, created_at, updated_at";
 
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 
@@ -169,6 +167,14 @@ export async function processUserDocument(
     };
   }
 
+  if (existingDoc.embedding_status === "processing") {
+    return {
+      ok: false,
+      status: 409,
+      error: "Cannot extract PDF pages while document embeddings are being generated.",
+    };
+  }
+
   const attemptId = crypto.randomUUID();
   let claimedDoc: typeof existingDoc | null = null;
 
@@ -183,6 +189,7 @@ export async function processUserDocument(
       .eq("id", documentId)
       .eq("user_id", user.id)
       .eq("status", existingDoc.status)
+      .neq("embedding_status", "processing")
       .is("processing_attempt_id", null)
       .select(DOCUMENT_SELECT_COLUMNS)
       .maybeSingle();
@@ -224,6 +231,7 @@ export async function processUserDocument(
       .eq("id", documentId)
       .eq("user_id", user.id)
       .eq("status", "processing")
+      .neq("embedding_status", "processing")
       .lt("updated_at", staleCutoffIso)
       .select(DOCUMENT_SELECT_COLUMNS)
       .maybeSingle();

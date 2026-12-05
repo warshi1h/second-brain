@@ -1,7 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
-import type { DocumentRecord, DocumentStatus } from "@/types/documents";
+import type {
+  DocumentRecord,
+  DocumentStatus,
+  EmbeddingStatus,
+} from "@/types/documents";
 
-interface DocumentRow {
+export interface DocumentRow {
   id: string;
   title: string;
   file_name: string;
@@ -11,12 +15,17 @@ interface DocumentRow {
   page_count: number | null;
   status: string;
   error_message: string | null;
+  chunk_count: number | null;
+  embedding_status: string;
+  embedding_error: string | null;
+  embedding_total_chunks: number | null;
+  embedded_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
-const DOCUMENT_SELECT_COLUMNS =
-  "id, title, file_name, file_path, mime_type, file_size, page_count, status, error_message, created_at, updated_at";
+export const DOCUMENT_SELECT_COLUMNS =
+  "id, title, file_name, file_path, mime_type, file_size, page_count, status, error_message, chunk_count, embedding_status, embedding_error, embedding_total_chunks, embedded_at, created_at, updated_at";
 
 function normalizeStatus(status: string): DocumentStatus {
   if (
@@ -30,6 +39,18 @@ function normalizeStatus(status: string): DocumentStatus {
   return "failed";
 }
 
+function normalizeEmbeddingStatus(status: string): EmbeddingStatus {
+  if (
+    status === "pending" ||
+    status === "processing" ||
+    status === "ready" ||
+    status === "failed"
+  ) {
+    return status;
+  }
+  return "pending";
+}
+
 export function mapDocumentRow(row: DocumentRow): DocumentRecord {
   return {
     id: row.id,
@@ -41,6 +62,11 @@ export function mapDocumentRow(row: DocumentRow): DocumentRecord {
     pageCount: row.page_count,
     status: normalizeStatus(row.status),
     errorMessage: row.error_message,
+    chunkCount: row.chunk_count,
+    embeddingStatus: normalizeEmbeddingStatus(row.embedding_status),
+    embeddingError: row.embedding_error,
+    embeddingTotalChunks: row.embedding_total_chunks,
+    embeddedAt: row.embedded_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

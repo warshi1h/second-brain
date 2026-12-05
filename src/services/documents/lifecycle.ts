@@ -10,6 +10,7 @@ import {
   validatePdfMetadata,
 } from "@/lib/documents/validation";
 import {
+  DOCUMENT_SELECT_COLUMNS,
   getAuthenticatedContext,
   mapDocumentRow,
 } from "@/services/documents/queries";
@@ -18,9 +19,6 @@ import type { DocumentRecord, PreparedUpload } from "@/types/documents";
 type ServiceResult<T> =
   | { readonly ok: true; readonly data: T }
   | { readonly ok: false; readonly status: number; readonly error: string };
-
-const DOCUMENT_SELECT_COLUMNS =
-  "id, title, file_name, file_path, mime_type, file_size, page_count, status, error_message, created_at, updated_at";
 
 function isStorageNotFoundError(error: {
   message?: string;
