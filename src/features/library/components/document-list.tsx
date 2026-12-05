@@ -11,8 +11,16 @@ import {
   TrashIcon,
 } from "@/components/ui/icons";
 import { DeleteDocumentDialog } from "@/features/library/components/delete-document-dialog";
+import {
+  runSerializedDocumentEmbedding,
+  type EmbeddingProgressUpdate,
+} from "@/features/library/lib/embed-client";
 import { formatFileSize } from "@/lib/documents/validation";
-import type { DocumentRecord, DocumentStatus } from "@/types/documents";
+import type {
+  DocumentRecord,
+  DocumentStatus,
+  EmbeddingStatus,
+} from "@/types/documents";
 
 interface DocumentListProps {
   readonly documents: readonly DocumentRecord[];
@@ -23,6 +31,20 @@ const STATUS_BADGE_CLASSES: Record<DocumentStatus, string> = {
   uploading: "border-indigo-500/25 bg-indigo-500/10 text-indigo-300",
   processing: "border-amber-500/25 bg-amber-500/10 text-amber-300",
   failed: "border-rose-500/25 bg-rose-500/10 text-rose-300",
+};
+
+const EMBEDDING_BADGE_CLASSES: Record<EmbeddingStatus, string> = {
+  ready: "border-sky-500/25 bg-sky-500/10 text-sky-300",
+  pending: "border-amber-500/25 bg-amber-500/10 text-amber-300",
+  processing: "border-indigo-500/25 bg-indigo-500/10 text-indigo-300",
+  failed: "border-rose-500/25 bg-rose-500/10 text-rose-300",
+};
+
+const EMBEDDING_STATUS_LABELS: Record<EmbeddingStatus, string> = {
+  ready: "Indexed",
+  pending: "Not indexed",
+  processing: "Indexing...",
+  failed: "Embedding failed",
 };
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
@@ -43,6 +65,10 @@ export function DocumentList({ documents }: DocumentListProps) {
   const [actionWarning, setActionWarning] = useState<string | null>(null);
   const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
   const [processingDocId, setProcessingDocId] = useState<string | null>(null);
+  const [embeddingProgressByDoc, setEmbeddingProgressByDoc] = useState<
+    Record<string, EmbeddingProgressUpdate>
+  >({});
+  const [embeddingDocIds, setEmbeddingDocIds] = useState<readonly string[]>([]);
 
   const handleOpenSignedUrl = async (
     doc: DocumentRecord,
@@ -132,6 +158,41 @@ export function DocumentList({ documents }: DocumentListProps) {
     }
   };
 
+  const handleEmbedDocument = async (doc: DocumentRecord) => {
+    setActionError(null);
+    setActionWarning(null);
+    setEmbeddingDocIds((prev) =>
+      prev.includes(doc.id) ? prev : [...prev, doc.id],
+    );
+
+    try {
+      const result = await runSerializedDocumentEmbedding(doc.id, {
+        onProgress: (progress) => {
+          setEmbeddingProgressByDoc((prev) => ({
+            ...prev,
+            [doc.id]: progress,
+          }));
+        },
+        onSliceComplete: () => {
+          router.refresh();
+        },
+      });
+
+      if (!result.ok) {
+        setActionError(result.error);
+      }
+
+      router.refresh();
+    } finally {
+      setEmbeddingDocIds((prev) => prev.filter((id) => id !== doc.id));
+      setEmbeddingProgressByDoc((prev) => {
+        const next = { ...prev };
+        delete next[doc.id];
+        return next;
+      });
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!pendingDelete) {
       return;
@@ -213,15 +274,30 @@ export function DocumentList({ documents }: DocumentListProps) {
           {documents.map((doc) => {
             const isExtracting =
               doc.status === "processing" || processingDocId === doc.id;
+            const isEmbedding =
+              doc.embeddingStatus === "processing" ||
+              embeddingDocIds.includes(doc.id);
             const effectiveStatus: DocumentStatus = isExtracting
               ? "processing"
               : doc.status;
+            const effectiveEmbeddingStatus: EmbeddingStatus = isEmbedding
+              ? "processing"
+              : doc.embeddingStatus;
             const isReady = effectiveStatus === "ready";
-            const isBusy = loadingDocId === doc.id || isExtracting;
+            const isMutating =
+              loadingDocId === doc.id || isExtracting || isEmbedding;
             const needsInitialExtraction =
               effectiveStatus === "ready" && doc.pageCount === null;
             const canProcess =
-              needsInitialExtraction || effectiveStatus === "failed";
+              (needsInitialExtraction || effectiveStatus === "failed") &&
+              !isEmbedding;
+            const canEmbed =
+              effectiveStatus === "ready" &&
+              doc.pageCount !== null &&
+              (effectiveEmbeddingStatus === "pending" ||
+                effectiveEmbeddingStatus === "failed") &&
+              !isExtracting;
+            const activeProgress = embeddingProgressByDoc[doc.id];
 
             return (
               <li
@@ -247,6 +323,15 @@ export function DocumentList({ documents }: DocumentListProps) {
                         <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                           Text not extracted
                         </span>
+                      ) : isReady && doc.pageCount !== null ? (
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${EMBEDDING_BADGE_CLASSES[effectiveEmbeddingStatus]}`}
+                        >
+                          {effectiveEmbeddingStatus === "processing" &&
+                          activeProgress
+                            ? `Indexing ${activeProgress.processedChunks}/${activeProgress.totalChunks}`
+                            : EMBEDDING_STATUS_LABELS[effectiveEmbeddingStatus]}
+                        </span>
                       ) : null}
                     </div>
 
@@ -263,6 +348,15 @@ export function DocumentList({ documents }: DocumentListProps) {
                           </span>
                         </>
                       ) : null}
+                      {doc.chunkCount !== null ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {doc.chunkCount}{" "}
+                            {doc.chunkCount === 1 ? "chunk" : "chunks"}
+                          </span>
+                        </>
+                      ) : null}
                       <span aria-hidden="true">·</span>
                       <span>
                         {DATE_FORMATTER.format(new Date(doc.createdAt))}
@@ -274,6 +368,14 @@ export function DocumentList({ documents }: DocumentListProps) {
                         {doc.errorMessage}
                       </p>
                     ) : null}
+
+                    {isReady &&
+                    effectiveEmbeddingStatus === "failed" &&
+                    doc.embeddingError ? (
+                      <p className="text-xs text-rose-400">
+                        {doc.embeddingError}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -281,7 +383,7 @@ export function DocumentList({ documents }: DocumentListProps) {
                   {canProcess ? (
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={isMutating}
                       onClick={() => handleProcessDocument(doc)}
                       aria-label={
                         effectiveStatus === "failed"
@@ -299,9 +401,30 @@ export function DocumentList({ documents }: DocumentListProps) {
                     </button>
                   ) : null}
 
+                  {canEmbed ? (
+                    <button
+                      type="button"
+                      disabled={isMutating}
+                      onClick={() => handleEmbedDocument(doc)}
+                      aria-label={
+                        effectiveEmbeddingStatus === "failed"
+                          ? `Retry embeddings for ${doc.title}`
+                          : `Generate embeddings for ${doc.title}`
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 transition-colors hover:border-sky-400/50 hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                    >
+                      <RefreshIcon className="h-3.5 w-3.5" />
+                      <span>
+                        {effectiveEmbeddingStatus === "failed"
+                          ? "Retry embeddings"
+                          : "Generate embeddings"}
+                      </span>
+                    </button>
+                  ) : null}
+
                   <button
                     type="button"
-                    disabled={!isReady || isBusy}
+                    disabled={!isReady || loadingDocId === doc.id || isExtracting}
                     onClick={() => handleOpenSignedUrl(doc, false)}
                     aria-label={`View ${doc.title}`}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
@@ -312,7 +435,7 @@ export function DocumentList({ documents }: DocumentListProps) {
 
                   <button
                     type="button"
-                    disabled={!isReady || isBusy}
+                    disabled={!isReady || loadingDocId === doc.id || isExtracting}
                     onClick={() => handleOpenSignedUrl(doc, true)}
                     aria-label={`Download ${doc.title}`}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
@@ -323,7 +446,7 @@ export function DocumentList({ documents }: DocumentListProps) {
 
                   <button
                     type="button"
-                    disabled={isBusy}
+                    disabled={isMutating}
                     onClick={() => {
                       setDeleteError(null);
                       setPendingDelete(doc);

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
+import { runSerializedDocumentEmbedding } from "@/features/library/lib/embed-client";
 import {
   INITIAL_UPLOAD_STATE,
   type UploadState,
@@ -104,7 +105,8 @@ export function usePdfUpload() {
     uploadState.phase === "preparing" ||
     uploadState.phase === "uploading" ||
     uploadState.phase === "finalizing" ||
-    uploadState.phase === "processing";
+    uploadState.phase === "processing" ||
+    uploadState.phase === "embedding";
 
   const cancelUpload = useCallback(() => {
     activeXhrRef.current?.abort();
@@ -283,12 +285,58 @@ export function usePdfUpload() {
           const warning = processPayload.extraction?.warning;
 
           setUploadState({
+            phase: "embedding",
+            progress: 100,
+            fileName: file.name,
+            message: "Chunking text and generating embeddings...",
+          });
+          router.refresh();
+
+          const embedResult = await runSerializedDocumentEmbedding(
+            preparedDocumentId,
+            {
+              onProgress: ({ processedChunks, totalChunks }) => {
+                setUploadState((prev) =>
+                  prev.phase === "embedding"
+                    ? {
+                        ...prev,
+                        message: `Generating embeddings (${processedChunks}/${totalChunks} chunks)...`,
+                      }
+                    : prev,
+                );
+              },
+              onSliceComplete: () => {
+                router.refresh();
+              },
+            },
+          );
+
+          if (!embedResult.ok) {
+            setUploadState({
+              phase: "error",
+              progress: 0,
+              fileName: file.name,
+              message: `PDF uploaded and extracted${pageLabel}, but indexing failed: ${embedResult.error}`,
+            });
+            router.refresh();
+            return;
+          }
+
+          const chunkLabel = `${embedResult.totalChunks} ${embedResult.totalChunks === 1 ? "chunk" : "chunks"}`;
+          const summaryParts = [
+            pageLabel ? pageLabel.slice(2, -1) : null,
+            chunkLabel,
+          ]
+            .filter(Boolean)
+            .join(", ");
+
+          setUploadState({
             phase: "success",
             progress: 100,
             fileName: file.name,
             message: warning
-              ? `"${file.name}" uploaded and processed${pageLabel}. Note: ${warning}`
-              : `"${file.name}" uploaded and processed${pageLabel}.`,
+              ? `"${file.name}" uploaded and indexed (${summaryParts}). Note: ${warning}`
+              : `"${file.name}" uploaded and indexed (${summaryParts}).`,
           });
           router.refresh();
         } catch {

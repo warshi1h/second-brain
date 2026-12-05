@@ -5,6 +5,7 @@ export type UploadPhase =
   | "uploading"
   | "finalizing"
   | "processing"
+  | "embedding"
   | "success"
   | "error";
 

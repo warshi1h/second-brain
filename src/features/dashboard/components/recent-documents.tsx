@@ -60,6 +60,9 @@ export function RecentDocuments({ documents }: RecentDocumentsProps) {
                     {doc.fileName} · {formatFileSize(doc.fileSize)}
                     {doc.pageCount !== null
                       ? ` · ${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}`
+                      : ""}
+                    {doc.chunkCount !== null
+                      ? ` · ${doc.chunkCount} ${doc.chunkCount === 1 ? "chunk" : "chunks"}`
                       : ""}{" "}
                     · {DATE_FORMATTER.format(new Date(doc.createdAt))}
                   </p>

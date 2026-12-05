@@ -3,7 +3,8 @@
 > **Migration Files**:
 > - [`supabase/migrations/20261202055825_initial_schema.sql`](../supabase/migrations/20261202055825_initial_schema.sql) (Initial schema — Task 004)
 > - [`supabase/migrations/20261202120500_storage_documents_bucket.sql`](../supabase/migrations/20261202120500_storage_documents_bucket.sql) (Private Storage bucket & policies — Task 007)
-> - [`supabase/migrations/20261204101500_document_pages.sql`](../supabase/migrations/20261204101500_document_pages.sql) (`document_pages`, `processing_attempt_id`, atomic `replace_document_pages` RPC — Task 008; local migration not yet pushed to remote DB)
+> - [`supabase/migrations/20261204101500_document_pages.sql`](../supabase/migrations/20261204101500_document_pages.sql) (`document_pages`, `processing_attempt_id`, atomic `replace_document_pages` RPC — Task 008; local migration)
+> - [`supabase/migrations/20261205100000_document_chunks_embedding_state.sql`](../supabase/migrations/20261205100000_document_chunks_embedding_state.sql) (Embedding lifecycle, `document_chunk_staging`, claim/stage/fail/publish RPCs, stale chunk cleanup — Task 009; local migration not yet pushed to remote DB)
 
 ---
 
@@ -24,6 +25,7 @@
 auth.users (id)
   ├──< documents (id, user_id)
   │      ├──< document_pages (id, document_id, user_id)
+  │      ├──< document_chunk_staging (id, document_id, user_id)
   │      └──< document_chunks (id, document_id, user_id)
   └──< conversations (id, user_id)
          └──< messages (id, conversation_id, user_id)
@@ -53,13 +55,23 @@ Stores metadata and processing lifecycle state for user-uploaded documents.
 | `status` | `text` | `NOT NULL DEFAULT 'uploading' CHECK (status IN ('uploading', 'processing', 'ready', 'failed'))` |
 | `error_message` | `text` | Nullable |
 | `processing_attempt_id` | `uuid` | Nullable fencing token (`CHECK ((status = 'processing' AND processing_attempt_id IS NOT NULL) OR (status <> 'processing' AND processing_attempt_id IS NULL))`) |
+| `chunk_count` | `integer` | `CHECK (chunk_count IS NULL OR chunk_count >= 0)` |
+| `embedding_status` | `text` | `NOT NULL DEFAULT 'pending' CHECK (embedding_status IN ('pending', 'processing', 'ready', 'failed'))` |
+| `embedding_error` | `text` | Nullable |
+| `embedding_attempt_id` | `uuid` | Nullable fencing token (`documents_embedding_attempt_state_chk`) |
+| `embedding_spec_hash` | `text` | Nullable deterministic chunk/model/spec SHA-256 hash |
+| `embedding_total_chunks` | `integer` | `CHECK (embedding_total_chunks IS NULL OR embedding_total_chunks >= 0)` |
+| `embedded_at` | `timestamptz` | Nullable timestamp of latest completed embedding publication |
 | `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 | `updated_at` | `timestamptz` | `NOT NULL DEFAULT now()` (maintained by `set_documents_updated_at` trigger) |
 
-- **Unique & Check Constraints**:
+- **Unique, Check Constraints & Indexes**:
   - `documents_user_file_path_key`: `UNIQUE (user_id, file_path)`
   - `documents_id_user_id_key`: `UNIQUE (id, user_id)` (enables composite FK ownership checks)
-  - `documents_processing_attempt_state_chk`: ensures `processing_attempt_id` is non-null if and only if `status = 'processing'`
+  - `documents_processing_attempt_state_chk`: ensures `processing_attempt_id` is non-null iff `status = 'processing'`
+  - `documents_embedding_attempt_state_chk`: ensures `embedding_attempt_id` is non-null iff `embedding_status = 'processing'`
+  - `documents_no_concurrent_extract_embed_chk`: prevents `status = 'processing'` and `embedding_status = 'processing'` simultaneously
+  - `documents_user_embedding_status_idx`: `(user_id, embedding_status)`
 
 ### 1b. `public.document_pages`
 Stores extracted per-page plain text and character counts for processed PDFs (`Task 008`).
@@ -81,7 +93,7 @@ Stores extracted per-page plain text and character counts for processed PDFs (`T
 - **Atomic RPC**: `public.replace_document_pages(p_document_id uuid, p_attempt_id uuid, p_page_count integer, p_pages jsonb)` (`SECURITY INVOKER`, `SET search_path = ''`) verifies `processing_attempt_id` under `FOR UPDATE`, validates page payload structure/contiguity/UTF-8 limits (`<= 200` pages, `<= 1 MiB/page`, `<= 5 MiB` total), deletes prior pages, inserts new pages, sets `status = 'ready'`, updates `page_count`, and clears `processing_attempt_id` in one transaction.
 
 ### 2. `public.document_chunks`
-Stores chunked text segments, citation coordinates, and 768-dimensional embeddings.
+Stores published chunked text segments, page-level citation coordinates, estimated token counts, and `gemini-embedding-2` 768-dimensional embeddings.
 
 | Column | Type | Constraints |
 | --- | --- | --- |
@@ -91,14 +103,40 @@ Stores chunked text segments, citation coordinates, and 768-dimensional embeddin
 | `chunk_index` | `integer` | `NOT NULL CHECK (chunk_index >= 0)` |
 | `page_number` | `integer` | `CHECK (page_number IS NULL OR page_number >= 1)` |
 | `content` | `text` | `NOT NULL CHECK (char_length(content) > 0)` |
-| `token_count` | `integer` | `CHECK (token_count IS NULL OR token_count >= 0)` |
-| `embedding` | `extensions.vector(768)` | Nullable until embedding completes |
+| `token_count` | `integer` | `CHECK (token_count IS NULL OR token_count >= 0)` *(deterministic local `~4 chars/token` estimate; input limits verified via Gemini `countTokens` API)* |
+| `embedding` | `extensions.vector(768)` | Nullable in schema; populated atomically on publication (`gemini-embedding-2`, `outputDimensionality: 768`) |
 | `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 
 - **Foreign Keys & Unique Constraints**:
   - `document_chunks_document_user_fkey`: `FOREIGN KEY (document_id, user_id) REFERENCES public.documents(id, user_id) ON DELETE CASCADE`
   - `document_chunks_document_chunk_index_key`: `UNIQUE (document_id, chunk_index)`
   - `document_chunks_id_document_user_key`: `UNIQUE (id, document_id, user_id)`
+
+### 2b. `public.document_chunk_staging`
+Resumable, attempt-fenced staging table for incremental embedding batches (`Task 009`). Carries **no** vector/HNSW index; future search queries strictly use `public.document_chunks`.
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `uuid` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
+| `document_id` | `uuid` | `NOT NULL` |
+| `user_id` | `uuid` | `NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE` |
+| `attempt_id` | `uuid` | `NOT NULL` (adopted onto the active claim attempt on resume) |
+| `chunk_spec_hash` | `text` | `NOT NULL` |
+| `chunk_index` | `integer` | `NOT NULL CHECK (chunk_index >= 0)` |
+| `page_number` | `integer` | `CHECK (page_number IS NULL OR page_number >= 1)` |
+| `content` | `text` | `NOT NULL CHECK (char_length(content) > 0)` |
+| `token_count` | `integer` | `NOT NULL CHECK (token_count >= 0)` |
+| `embedding` | `extensions.vector(768)` | `NOT NULL` |
+| `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
+
+- **Constraints & Atomic Embedding RPCs (`SECURITY INVOKER`, `SET search_path = ''`)**:
+  - `document_chunk_staging_document_user_fkey`: `FOREIGN KEY (document_id, user_id) REFERENCES public.documents(id, user_id) ON DELETE CASCADE`
+  - `document_chunk_staging_doc_spec_idx_key`: `UNIQUE (document_id, chunk_spec_hash, chunk_index)`
+  - `public.claim_or_resume_document_embedding(...)`: acquires/reclaims `embedding_status = 'processing'`, rotates `embedding_attempt_id`, invalidates mismatched staging rows, and adopts valid matching staged rows onto the new fencing token.
+  - `public.stage_document_chunks_batch(...)`: verifies active fencing token under `FOR UPDATE`, validates up to `25` chunks + `768`-dim vectors, inserts idempotently into staging, and refreshes `documents.updated_at`.
+  - `public.fail_document_embedding(...)`: clears `embedding_attempt_id` and records `embedding_status = 'failed'` while preserving matching staged rows for resume.
+  - `public.publish_staged_document_chunks(...)`: verifies complete `0..N-1` staging coverage under active fencing token, replaces `public.document_chunks`, clears staging rows, and updates `documents` (`chunk_count`, `embedding_status = 'ready'`, `embedded_at`).
+  - `public.replace_document_pages(...)` also deletes stale rows from `document_chunk_staging` and `document_chunks` and resets embedding state when PDF text is re-extracted.
 
 ### 3. `public.conversations`
 Stores AI chat conversation threads owned by a user.
@@ -179,9 +217,9 @@ For an MVP personal knowledge base (hundreds to tens of thousands of chunks per 
 - **Two-Layer Access Control**: PostgreSQL checks object-level table privileges (`GRANT`/`REVOKE`) before evaluating Row-Level Security (`RLS`).
 - **Explicit Table Privileges**:
   - `REVOKE ALL` removes Supabase's default `public`-schema table grants from `PUBLIC`, `anon`, and `authenticated` on all five tables, eliminating unintended `anon` access and extra privileges (`TRUNCATE`, `REFERENCES`, `TRIGGER`).
-  - `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated` is granted on mutable tables (`documents`, `document_chunks`, `conversations`).
+  - `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated` is granted on mutable/adopted tables (`documents`, `document_chunks`, `document_chunk_staging`, `conversations`).
   - `GRANT SELECT, INSERT, DELETE ... TO authenticated` is granted on append-only/replace-only tables (`document_pages`, `messages`, `message_sources`), matching their RLS policy matrix.
-- **RLS Enabled on All Six Tables** (`ENABLE ROW LEVEL SECURITY`).
+- **RLS Enabled on All Seven Tables** (`ENABLE ROW LEVEL SECURITY`).
 - **No `anon` Policies**: Every policy is restricted `TO authenticated`.
 - **Identity Predicate**: `(SELECT auth.uid()) = user_id` (initPlan pattern for statement-level evaluation).
 - **Composite Foreign-Key Defense in Depth**: Even if an authenticated user passes their own `user_id` alongside another user's `document_id`, `conversation_id`, `message_id`, or `chunk_id`, PostgreSQL rejects the insert/update at the composite foreign-key level.
@@ -190,6 +228,7 @@ For an MVP personal knowledge base (hundreds to tens of thousands of chunks per 
 | --- | --- | --- | --- | --- |
 | `documents` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `document_pages` | `USING` | `WITH CHECK` | — *(replace-only via RPC)* | `USING` |
+| `document_chunk_staging` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `document_chunks` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `conversations` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `messages` | `USING` | `WITH CHECK` | — *(append-only)* | `USING` |

@@ -113,7 +113,9 @@ export function PdfUploadDropzone({
               {isUploading
                 ? uploadState.phase === "processing"
                   ? "Extracting text..."
-                  : "Upload in progress..."
+                  : uploadState.phase === "embedding"
+                    ? "Indexing chunks..."
+                    : "Upload in progress..."
                 : "Choose PDF file"}
             </button>
 

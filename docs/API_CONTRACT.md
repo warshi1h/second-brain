@@ -24,12 +24,14 @@
 - `DELETE /api/documents/[id]` — Delete the Storage object first (tolerating already-absent objects for retry safety) and delete the `public.documents` record.
 
 ### Document Extraction (Task 008)
-- `POST /api/documents/[id]/process` — Atomically claim a `ready` or `failed` document (or reclaim a stale `processing` lock older than 3 minutes) with a `processing_attempt_id` fencing token, download the private PDF under user RLS, extract per-page text with `unpdf` (bounded by page count, pixel area, UTF-8 text byte limits, and timeout guards), and atomically replace `public.document_pages` rows via `public.replace_document_pages` (`200 OK` with `{ document, extraction: { pageCount, totalCharCount, totalBytes, warning } }`, `409 Conflict` if already processing/superseded, `422` for unprocessable PDFs, `504` on timeout).
+- `POST /api/documents/[id]/process` — Atomically claim a `ready` or `failed` document (or reclaim a stale `processing` lock older than 3 minutes) with a `processing_attempt_id` fencing token, download the private PDF under user RLS, extract per-page text with `unpdf` (bounded by page count, pixel area, UTF-8 text byte limits, and timeout guards), and atomically replace `public.document_pages` rows via `public.replace_document_pages` (invalidating any stale staged or published chunks) (`200 OK` with `{ document, extraction: { pageCount, totalCharCount, totalBytes, warning } }`, `409 Conflict` if already processing/embedding/superseded, `422` for unprocessable PDFs, `504` on timeout).
+
+### Document Chunking & Vector Embeddings (Task 009)
+- `POST /api/documents/[id]/embed` — Accepts optional `{ attemptId?: string, force?: boolean }`. Validates authenticated ownership, chunks extracted `document_pages` deterministically within page bounds (rejecting zero-chunk documents with `422`), acquires/resumes an `embedding_attempt_id` fencing token via `claim_or_resume_document_embedding`, validates input tokens via `countTokens` on `gemini-embedding-2`, generates separate 768-dimensional unit-normalized embeddings in small batches (`15` chunks/batch, up to `4` batches per serverless slice), persists batches to `document_chunk_staging`, and atomically publishes completed `0..N-1` chunks to `document_chunks` via `publish_staged_document_chunks` (`200 OK` with `{ document, embedding: { done, attemptId, processedChunks, totalChunks, model, dimensions } }`, `409 Conflict` on concurrent/stale attempt, `422` on chunk/token limits, `429`/`502`/`503`/`504` on Gemini failures).
 
 ---
 
 ## Planned Endpoints (Future Phases)
 
-- `POST /api/documents/[id]/chunk` — Chunk extracted `document_pages` text and generate 768-dimensional embeddings via Gemini.
 - `POST /api/search` — Hybrid keyword + vector similarity search across `document_chunks`.
 - `POST /api/ai/ask` — Grounded Q&A with source citations (`conversations`, `messages`, `message_sources`).
