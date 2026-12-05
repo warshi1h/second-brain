@@ -41,5 +41,35 @@ export const LOW_TEXT_CHAR_THRESHOLD = 40;
 /** Maximum number of pages inspected via `inspectPages` when text is low */
 export const MAX_INSPECT_PAGES = 25;
 
+/** Target character length per text chunk */
+export const CHUNK_TARGET_CHARS = 1_550;
+
+/** Maximum character length per text chunk (leaves room for prompt prefix + overlap) */
+export const CHUNK_MAX_CHARS = 1_800;
+
+/** Target overlap characters carried between consecutive chunks within a page */
+export const CHUNK_OVERLAP_CHARS = 220;
+
+/** Defensible MVP maximum chunks permitted per document */
+export const MAX_CHUNKS_PER_DOCUMENT = 500;
+
+/** Number of chunks embedded per Gemini `embedContent` batch request */
+export const EMBEDDING_BATCH_SIZE = 15;
+
+/** Maximum number of batches executed per serverless `/embed` request slice */
+export const MAX_EMBEDDING_BATCHES_PER_REQUEST = 4;
+
+/** Per-batch network/API timeout for Gemini embedding / token counting (ms) */
+export const EMBEDDING_BATCH_TIMEOUT_MS = 15_000;
+
+/** Soft per-request execution budget within a 60s serverless handler (ms) */
+export const EMBEDDING_SLICE_BUDGET_MS = 25_000;
+
+/** Maximum retry attempts per transient batch failure inside a request slice */
+export const MAX_EMBEDDING_RETRIES_PER_BATCH = 2;
+
+/** Stale embedding lock recovery threshold (3 minutes, ms) */
+export const STALE_EMBEDDING_TIMEOUT_MS = 180_000;
+
 export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

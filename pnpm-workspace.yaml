@@ -1,3 +1,5 @@
+allowBuilds:
+  protobufjs: false
 minimumReleaseAgeExclude:
   - '@supabase/auth-js@2.120.0'
   - '@supabase/postgrest-js@2.120.0'
