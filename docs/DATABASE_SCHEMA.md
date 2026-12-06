@@ -123,7 +123,7 @@ Resumable, attempt-fenced staging table for incremental embedding batches (`Task
 | `attempt_id` | `uuid` | `NOT NULL` (adopted onto the active claim attempt on resume) |
 | `chunk_spec_hash` | `text` | `NOT NULL` |
 | `chunk_index` | `integer` | `NOT NULL CHECK (chunk_index >= 0)` |
-| `page_number` | `integer` | `CHECK (page_number IS NULL OR page_number >= 1)` |
+| `page_number` | `integer` | `NOT NULL CHECK (page_number >= 1)` |
 | `content` | `text` | `NOT NULL CHECK (char_length(content) > 0)` |
 | `token_count` | `integer` | `NOT NULL CHECK (token_count >= 0)` |
 | `embedding` | `extensions.vector(768)` | `NOT NULL` |
@@ -133,10 +133,11 @@ Resumable, attempt-fenced staging table for incremental embedding batches (`Task
   - `document_chunk_staging_document_user_fkey`: `FOREIGN KEY (document_id, user_id) REFERENCES public.documents(id, user_id) ON DELETE CASCADE`
   - `document_chunk_staging_doc_spec_idx_key`: `UNIQUE (document_id, chunk_spec_hash, chunk_index)`
   - `public.claim_or_resume_document_embedding(...)`: acquires/reclaims `embedding_status = 'processing'`, rotates `embedding_attempt_id`, invalidates mismatched staging rows, and adopts valid matching staged rows onto the new fencing token.
-  - `public.stage_document_chunks_batch(...)`: verifies active fencing token under `FOR UPDATE`, validates up to `25` chunks + `768`-dim vectors, inserts idempotently into staging, and refreshes `documents.updated_at`.
-  - `public.fail_document_embedding(...)`: clears `embedding_attempt_id` and records `embedding_status = 'failed'` while preserving matching staged rows for resume.
+  - `public.stage_document_chunks_batch(...)`: verifies active fencing token and positive `documents.page_count` under `FOR UPDATE`, performs sequential `CASE`-guarded validation for up to `25` chunks (`page_number` in `1..documents.page_count` and non-zero `768`-dim vectors), inserts idempotently into staging, and refreshes `documents.updated_at`.
+  - `public.fail_document_embedding(...)`: validates required IDs, clears `embedding_attempt_id`, and records `embedding_status = 'failed'` while preserving matching staged rows for resume.
   - `public.publish_staged_document_chunks(...)`: verifies complete `0..N-1` staging coverage under active fencing token, replaces `public.document_chunks`, clears staging rows, and updates `documents` (`chunk_count`, `embedding_status = 'ready'`, `embedded_at`).
   - `public.replace_document_pages(...)` also deletes stale rows from `document_chunk_staging` and `document_chunks` and resets embedding state when PDF text is re-extracted.
+  - **Known RAG Citation Limitation**: Because `public.message_sources` references `public.document_chunks(id, document_id, user_id)` with `ON DELETE CASCADE`, re-extracting or re-embedding a previously cited document will cascade-delete earlier `message_sources` rows unless preserved/re-mapped when RAG chat is implemented.
 
 ### 3. `public.conversations`
 Stores AI chat conversation threads owned by a user.

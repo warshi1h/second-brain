@@ -37,7 +37,7 @@ CREATE TABLE public.document_chunk_staging (
   attempt_id uuid NOT NULL,
   chunk_spec_hash text NOT NULL CHECK (pg_catalog.char_length(pg_catalog.btrim(chunk_spec_hash)) > 0),
   chunk_index integer NOT NULL CHECK (chunk_index >= 0),
-  page_number integer CHECK (page_number IS NULL OR page_number >= 1),
+  page_number integer NOT NULL CHECK (page_number >= 1),
   content text NOT NULL CHECK (pg_catalog.char_length(content) > 0),
   token_count integer NOT NULL CHECK (token_count >= 0),
   embedding extensions.vector(768) NOT NULL,
@@ -184,7 +184,10 @@ BEGIN
     RAISE EXCEPTION 'Extracted text exceeds maximum allowed UTF-8 byte limits.' USING ERRCODE = '22023';
   END IF;
 
-  -- Invalidate stale staged and published chunks before replacing pages
+  -- Invalidate stale staged and published chunks before replacing pages.
+  -- Known RAG limitation: public.message_sources references document_chunks
+  -- with ON DELETE CASCADE, so re-extraction once chat citations exist will
+  -- cascade-delete citations pointing to the replaced chunks.
   DELETE FROM public.document_chunk_staging
   WHERE document_id = p_document_id
     AND user_id = v_user_id;
@@ -239,6 +242,9 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.replace_document_pages(uuid, uuid, integer, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.replace_document_pages(uuid, uuid, integer, jsonb) TO authenticated;
+
 -- 5. Claim / Resume Embedding Attempt RPC (SECURITY INVOKER)
 --    Rotates the fencing token on new claims/reclaims and adopts valid matching staged rows.
 CREATE OR REPLACE FUNCTION public.claim_or_resume_document_embedding(
@@ -289,7 +295,7 @@ BEGIN
     RAISE EXCEPTION 'Document not found.' USING ERRCODE = 'P0002';
   END IF;
 
-  IF v_doc.status <> 'ready' OR v_doc.page_count IS NULL OR v_doc.processing_attempt_id IS NOT NULL THEN
+  IF v_doc.status <> 'ready' OR v_doc.page_count IS NULL OR v_doc.page_count < 1 OR v_doc.processing_attempt_id IS NOT NULL THEN
     RAISE EXCEPTION 'Document text must finish extraction before embedding.' USING ERRCODE = '55P03';
   END IF;
 
@@ -404,6 +410,7 @@ DECLARE
   v_user_id uuid := auth.uid();
   c_max_batch constant integer := 25;
   c_max_chunks constant integer := 500;
+  c_max_tokens constant integer := 100000;
   v_doc public.documents%ROWTYPE;
   v_batch_len integer;
   v_malformed_count integer;
@@ -433,6 +440,10 @@ BEGIN
     RAISE EXCEPTION 'Stale or invalid embedding attempt.' USING ERRCODE = 'P0002';
   END IF;
 
+  IF v_doc.page_count IS NULL OR v_doc.page_count < 1 THEN
+    RAISE EXCEPTION 'Document page count must be positive before staging chunks.' USING ERRCODE = '55P03';
+  END IF;
+
   IF p_chunks IS NULL OR pg_catalog.jsonb_typeof(p_chunks) <> 'array' THEN
     RAISE EXCEPTION 'Chunks payload must be a JSON array.' USING ERRCODE = '22023';
   END IF;
@@ -442,35 +453,51 @@ BEGIN
     RAISE EXCEPTION 'Batch length must be between 1 and %.', c_max_batch USING ERRCODE = '22023';
   END IF;
 
+  -- Sequential CASE-based validation avoids PostgreSQL OR short-circuit assumptions
+  -- before JSON type checks, integer casts, array extraction, or norm evaluation.
   SELECT COUNT(*)
   INTO v_malformed_count
   FROM pg_catalog.jsonb_array_elements(p_chunks) AS elem
-  WHERE pg_catalog.jsonb_typeof(elem) <> 'object'
-    OR pg_catalog.jsonb_typeof(elem -> 'chunk_index') <> 'number'
-    OR (elem ->> 'chunk_index') !~ '^[0-9]+$'
-    OR (elem ->> 'chunk_index')::integer >= LEAST(COALESCE(v_doc.embedding_total_chunks, c_max_chunks), c_max_chunks)
-    OR (
-      elem -> 'page_number' IS NOT NULL
-      AND pg_catalog.jsonb_typeof(elem -> 'page_number') <> 'null'
-      AND (
-        pg_catalog.jsonb_typeof(elem -> 'page_number') <> 'number'
-        OR (elem ->> 'page_number') !~ '^[1-9][0-9]*$'
-      )
-    )
-    OR pg_catalog.jsonb_typeof(elem -> 'content') <> 'string'
-    OR pg_catalog.char_length(elem ->> 'content') = 0
-    OR pg_catalog.jsonb_typeof(elem -> 'token_count') <> 'number'
-    OR (elem ->> 'token_count') !~ '^[0-9]+$'
-    OR pg_catalog.jsonb_typeof(elem -> 'embedding') <> 'array'
-    OR pg_catalog.jsonb_array_length(elem -> 'embedding') <> 768
-    OR EXISTS (
+  WHERE CASE
+    WHEN pg_catalog.jsonb_typeof(elem) IS DISTINCT FROM 'object' THEN true
+    WHEN pg_catalog.jsonb_typeof(elem -> 'chunk_index') IS DISTINCT FROM 'number' THEN true
+    WHEN (elem ->> 'chunk_index') !~ '^[0-9]{1,4}$' THEN true
+    WHEN (elem ->> 'chunk_index')::integer < 0
+      OR (elem ->> 'chunk_index')::integer >= LEAST(COALESCE(v_doc.embedding_total_chunks, c_max_chunks), c_max_chunks) THEN true
+    WHEN pg_catalog.jsonb_typeof(elem -> 'page_number') IS DISTINCT FROM 'number' THEN true
+    WHEN (elem ->> 'page_number') !~ '^[1-9][0-9]{0,5}$' THEN true
+    WHEN (elem ->> 'page_number')::integer < 1
+      OR (elem ->> 'page_number')::integer > v_doc.page_count THEN true
+    WHEN pg_catalog.jsonb_typeof(elem -> 'content') IS DISTINCT FROM 'string' THEN true
+    WHEN pg_catalog.char_length(elem ->> 'content') = 0 THEN true
+    WHEN pg_catalog.jsonb_typeof(elem -> 'token_count') IS DISTINCT FROM 'number' THEN true
+    WHEN (elem ->> 'token_count') !~ '^[0-9]{1,6}$' THEN true
+    WHEN (elem ->> 'token_count')::integer < 0
+      OR (elem ->> 'token_count')::integer > c_max_tokens THEN true
+    WHEN pg_catalog.jsonb_typeof(elem -> 'embedding') IS DISTINCT FROM 'array' THEN true
+    WHEN pg_catalog.jsonb_array_length(elem -> 'embedding') <> 768 THEN true
+    WHEN EXISTS (
       SELECT 1
       FROM pg_catalog.jsonb_array_elements(elem -> 'embedding') AS coord
-      WHERE pg_catalog.jsonb_typeof(coord) <> 'number'
-    );
+      WHERE CASE
+        WHEN pg_catalog.jsonb_typeof(coord) IS DISTINCT FROM 'number' THEN true
+        WHEN (coord #>> '{}')::numeric < -1000000
+          OR (coord #>> '{}')::numeric > 1000000 THEN true
+        ELSE false
+      END
+    ) THEN true
+    WHEN (
+      SELECT COALESCE(
+        SUM(((coord #>> '{}')::double precision) * ((coord #>> '{}')::double precision)),
+        0
+      )
+      FROM pg_catalog.jsonb_array_elements(elem -> 'embedding') AS coord
+    ) <= 1e-20 THEN true
+    ELSE false
+  END;
 
   IF v_malformed_count > 0 THEN
-    RAISE EXCEPTION 'Malformed chunk or embedding vector in batch payload.' USING ERRCODE = '22023';
+    RAISE EXCEPTION 'Malformed, out-of-range, or zero-magnitude chunk/embedding in batch payload.' USING ERRCODE = '22023';
   END IF;
 
   INSERT INTO public.document_chunk_staging (
@@ -490,11 +517,7 @@ BEGIN
     p_attempt_id,
     p_chunk_spec_hash,
     (elem ->> 'chunk_index')::integer,
-    CASE
-      WHEN elem -> 'page_number' IS NULL OR pg_catalog.jsonb_typeof(elem -> 'page_number') = 'null'
-        THEN NULL
-      ELSE (elem ->> 'page_number')::integer
-    END,
+    (elem ->> 'page_number')::integer,
     elem ->> 'content',
     (elem ->> 'token_count')::integer,
     ((elem -> 'embedding')::text)::extensions.vector(768)
@@ -540,6 +563,10 @@ DECLARE
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_document_id IS NULL OR p_attempt_id IS NULL THEN
+    RAISE EXCEPTION 'Document ID and embedding attempt ID are required.' USING ERRCODE = '22023';
   END IF;
 
   v_safe_error := pg_catalog.left(
@@ -634,6 +661,8 @@ BEGIN
     RAISE EXCEPTION 'Staged chunks are incomplete (% of % found).', v_staged_count, p_expected_chunk_count USING ERRCODE = '22023';
   END IF;
 
+  -- Known RAG limitation: public.message_sources cascades ON DELETE from
+  -- public.document_chunks, so re-indexing replaces prior chunk IDs/citations.
   DELETE FROM public.document_chunks
   WHERE document_id = p_document_id
     AND user_id = v_user_id;
