@@ -6,6 +6,7 @@ import {
   MAX_EMBEDDING_RETRIES_PER_BATCH,
 } from "@/lib/documents/constants";
 import {
+  formatQueryEmbeddingPrompt,
   GEMINI_EMBEDDING_DIMENSIONS,
   GEMINI_EMBEDDING_MODEL,
   GEMINI_EMBEDDING_SAFE_CHUNK_TOKENS,
@@ -18,8 +19,14 @@ import {
   classifyGeminiApiError,
   computeRetryBackoffMs,
   GeminiEmbeddingError,
-  validateAndNormalizeEmbeddingVector,
+  validateEmbeddingsResponseBatch,
 } from "@/lib/gemini/validation";
+import {
+  SEARCH_QUERY_EMBEDDING_DEADLINE_MS,
+  SEARCH_QUERY_EMBEDDING_TIMEOUT_MS,
+  SEARCH_QUERY_MAX_RETRIES,
+} from "@/lib/search/constants";
+import { validateSearchQuery } from "@/lib/search/validation";
 
 function createGeminiClient(): GoogleGenAI {
   try {
@@ -55,22 +62,28 @@ async function runWithRetries<T>(
   options: {
     readonly deadlineMs: number;
     readonly maxRetries?: number;
+    readonly requestTimeoutMs?: number;
+    readonly timeoutMessage?: string;
   },
 ): Promise<T> {
   const maxRetries = options.maxRetries ?? MAX_EMBEDDING_RETRIES_PER_BATCH;
+  const maxRequestTimeoutMs =
+    options.requestTimeoutMs ?? EMBEDDING_BATCH_TIMEOUT_MS;
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const remainingMs = options.deadlineMs - Date.now();
     if (remainingMs <= 500) {
       throw new GeminiEmbeddingError({
         code: "TIMEOUT",
-        message: "Embedding batch processing ran out of time budget. Please retry to resume.",
+        message:
+          options.timeoutMessage ??
+          "Embedding batch processing ran out of time budget. Please retry to resume.",
         retryable: true,
         httpStatus: 504,
       });
     }
 
-    const requestTimeoutMs = Math.min(EMBEDDING_BATCH_TIMEOUT_MS, remainingMs);
+    const requestTimeoutMs = Math.min(maxRequestTimeoutMs, remainingMs);
     const signal = AbortSignal.timeout(requestTimeoutMs);
 
     try {
@@ -152,19 +165,23 @@ export async function validateBatchTokenCounts(
   }
 }
 
-/**
- * Generates separate, ordered 768-dimensional normalized embeddings for an array
- * of formatted chunk prompts using explicit `Content[]` objects on `gemini-embedding-2`.
- */
-export async function embedDocumentPromptsBatch(
+async function embedPromptsWithGemini(
   prompts: readonly string[],
-  options: { readonly deadlineMs: number },
+  options: {
+    readonly deadlineMs: number;
+    readonly maxRetries?: number;
+    readonly requestTimeoutMs?: number;
+    readonly timeoutMessage?: string;
+    readonly validateTokens?: boolean;
+  },
 ): Promise<number[][]> {
   if (prompts.length === 0) {
     return [];
   }
 
-  await validateBatchTokenCounts(prompts, options);
+  if (options.validateTokens !== false) {
+    await validateBatchTokenCounts(prompts, options);
+  }
 
   const ai = createGeminiClient();
   const contents = buildContentItems(prompts);
@@ -182,17 +199,71 @@ export async function embedDocumentPromptsBatch(
     options,
   );
 
-  const rawEmbeddings = response.embeddings;
-  if (!Array.isArray(rawEmbeddings) || rawEmbeddings.length !== prompts.length) {
+  return validateEmbeddingsResponseBatch(
+    response.embeddings,
+    prompts.length,
+    GEMINI_EMBEDDING_DIMENSIONS,
+  );
+}
+
+/**
+ * Generates separate, ordered 768-dimensional normalized embeddings for an array
+ * of formatted chunk prompts using explicit `Content[]` objects on `gemini-embedding-2`.
+ */
+export async function embedDocumentPromptsBatch(
+  prompts: readonly string[],
+  options: { readonly deadlineMs: number },
+): Promise<number[][]> {
+  return embedPromptsWithGemini(prompts, {
+    deadlineMs: options.deadlineMs,
+    validateTokens: true,
+  });
+}
+
+/**
+ * Generates a single 768-dimensional normalized query embedding for semantic search
+ * using the official `task: search result | query: ...` instruction prefix.
+ */
+export async function embedSearchQuery(
+  query: string,
+  options?: {
+    readonly deadlineMs?: number;
+    readonly maxRetries?: number;
+    readonly requestTimeoutMs?: number;
+  },
+): Promise<number[]> {
+  const validated = validateSearchQuery(query);
+  if (!validated.ok) {
+    throw new GeminiEmbeddingError({
+      code: "INVALID_REQUEST",
+      message: validated.error,
+      retryable: false,
+      httpStatus: 400,
+    });
+  }
+
+  const prompt = formatQueryEmbeddingPrompt(validated.data);
+  const deadlineMs =
+    options?.deadlineMs ?? Date.now() + SEARCH_QUERY_EMBEDDING_DEADLINE_MS;
+
+  const embeddings = await embedPromptsWithGemini([prompt], {
+    deadlineMs,
+    maxRetries: options?.maxRetries ?? SEARCH_QUERY_MAX_RETRIES,
+    requestTimeoutMs:
+      options?.requestTimeoutMs ?? SEARCH_QUERY_EMBEDDING_TIMEOUT_MS,
+    timeoutMessage: "Search query embedding timed out. Please retry.",
+    validateTokens: false,
+  });
+
+  const vector = embeddings[0];
+  if (!vector) {
     throw new GeminiEmbeddingError({
       code: "INVALID_RESPONSE",
-      message: `Expected ${prompts.length} separate embeddings from ${GEMINI_EMBEDDING_MODEL}, received ${Array.isArray(rawEmbeddings) ? rawEmbeddings.length : 0}.`,
+      message: `Expected 1 embedding from ${GEMINI_EMBEDDING_MODEL} for search query.`,
       retryable: false,
       httpStatus: 502,
     });
   }
 
-  return rawEmbeddings.map((entry) =>
-    validateAndNormalizeEmbeddingVector(entry?.values, GEMINI_EMBEDDING_DIMENSIONS),
-  );
+  return vector;
 }

@@ -1,4 +1,7 @@
-import { GEMINI_EMBEDDING_DIMENSIONS } from "./constants";
+import {
+  GEMINI_EMBEDDING_DIMENSIONS,
+  GEMINI_EMBEDDING_MODEL,
+} from "./constants";
 
 const UNIT_NORM_TOLERANCE = 1e-3;
 
@@ -92,6 +95,32 @@ export function validateAndNormalizeEmbeddingVector(
   }
 
   return parsed.map((val) => val / norm);
+}
+
+/**
+ * Validates that Gemini returned the exact expected number of embeddings and
+ * normalizes each embedding vector to unit L2 length.
+ */
+export function validateEmbeddingsResponseBatch(
+  rawEmbeddings:
+    | readonly ({ readonly values?: unknown } | null | undefined)[]
+    | null
+    | undefined,
+  expectedCount: number,
+  expectedDimensions: number = GEMINI_EMBEDDING_DIMENSIONS,
+): number[][] {
+  if (!Array.isArray(rawEmbeddings) || rawEmbeddings.length !== expectedCount) {
+    throw new GeminiEmbeddingError({
+      code: "INVALID_RESPONSE",
+      message: `Expected ${expectedCount} separate embedding${expectedCount === 1 ? "" : "s"} from ${GEMINI_EMBEDDING_MODEL}, received ${Array.isArray(rawEmbeddings) ? rawEmbeddings.length : 0}.`,
+      retryable: false,
+      httpStatus: 502,
+    });
+  }
+
+  return rawEmbeddings.map((entry) =>
+    validateAndNormalizeEmbeddingVector(entry?.values, expectedDimensions),
+  );
 }
 
 function extractErrorStatusCode(error: unknown): number | null {
