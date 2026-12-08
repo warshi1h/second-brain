@@ -5,6 +5,7 @@
 > - [`supabase/migrations/20261202120500_storage_documents_bucket.sql`](../supabase/migrations/20261202120500_storage_documents_bucket.sql) (Private Storage bucket & policies — Task 007)
 > - [`supabase/migrations/20261204101500_document_pages.sql`](../supabase/migrations/20261204101500_document_pages.sql) (`document_pages`, `processing_attempt_id`, atomic `replace_document_pages` RPC — Task 008; local migration)
 > - [`supabase/migrations/20261205100000_document_chunks_embedding_state.sql`](../supabase/migrations/20261205100000_document_chunks_embedding_state.sql) (Embedding lifecycle, `document_chunk_staging`, claim/stage/fail/publish RPCs, stale chunk cleanup — Task 009; local migration not yet pushed to remote DB)
+> - [`supabase/migrations/20261208123500_semantic_search_rpc.sql`](../supabase/migrations/20261208123500_semantic_search_rpc.sql) (Semantic similarity search RPC `public.match_document_chunks` — Task 010; local migration not yet pushed to remote DB)
 
 ---
 
@@ -111,6 +112,25 @@ Stores published chunked text segments, page-level citation coordinates, estimat
   - `document_chunks_document_user_fkey`: `FOREIGN KEY (document_id, user_id) REFERENCES public.documents(id, user_id) ON DELETE CASCADE`
   - `document_chunks_document_chunk_index_key`: `UNIQUE (document_id, chunk_index)`
   - `document_chunks_id_document_user_key`: `UNIQUE (id, document_id, user_id)`
+
+### 2c. Semantic Search RPC (`public.match_document_chunks` — Task 010)
+Performs pgvector cosine similarity search exclusively over published rows in `public.document_chunks` (`never` querying `public.document_chunk_staging`).
+
+- **Signature**:
+  `public.match_document_chunks(p_query_embedding extensions.vector(768), p_match_threshold double precision DEFAULT 0.45, p_match_count integer DEFAULT 8)`
+- **Return Columns (`TABLE`)**:
+  `chunk_id uuid`, `document_id uuid`, `document_title text`, `file_name text`, `chunk_index integer`, `page_number integer` *(nullable preserved)*, `content text`, `token_count integer` *(nullable preserved)*, `similarity double precision`.
+- **Security & Runtime Hardening**:
+  - Declared `STABLE SECURITY INVOKER`, `SET search_path = ''`, and `SET statement_timeout = '5s'`, with all objects, pgvector functions, and `<=>` operator explicitly schema-qualified (`public.*`, `auth.uid()`, `extensions.*`, `OPERATOR(extensions.<=>)`).
+  - `REVOKE ALL` from `PUBLIC`, `anon`, and `authenticated`; `GRANT EXECUTE` exclusively to `authenticated`.
+  - Enforces RLS on both `public.document_chunks` and `public.documents` alongside explicit `dc.user_id = v_user_id AND d.user_id = v_user_id` ownership predicates and composite join `ON d.id = dc.document_id AND d.user_id = dc.user_id`.
+- **Sequential Validation & Query Filters**:
+  1. Rejects unauthenticated callers (`auth.uid() IS NULL`) with SQLSTATE `42501`.
+  2. Rejects `NULL` embeddings and non-768-dimensional vectors (`extensions.vector_dims(p_query_embedding) <> 768`) with SQLSTATE `22023`.
+  3. Rejects zero or near-zero norm vectors via `v_norm := extensions.vector_norm(p_query_embedding); IF v_norm IS NULL OR v_norm <= 1e-6` with SQLSTATE `22023`.
+  4. Rejects `NULL`, `'NaN'::double precision`, non-finite, or out-of-bounds `p_match_threshold` outside `[0.0, 1.0]` with SQLSTATE `22023`.
+  5. Rejects `NULL` or out-of-bounds `p_match_count` outside `[1, 25]` with SQLSTATE `22023`.
+  - Filters `d.status = 'ready'`, `d.embedding_status = 'ready'`, `dc.embedding IS NOT NULL`, and similarity `(1.0 - (dc.embedding OPERATOR(extensions.<=>) p_query_embedding)) >= p_match_threshold`, ordered by `dc.embedding OPERATOR(extensions.<=>) p_query_embedding ASC LIMIT p_match_count` to preserve `document_chunks_embedding_hnsw_idx` index usage.
 
 ### 2b. `public.document_chunk_staging`
 Resumable, attempt-fenced staging table for incremental embedding batches (`Task 009`). Carries **no** vector/HNSW index; future search queries strictly use `public.document_chunks`.
