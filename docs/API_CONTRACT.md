@@ -29,9 +29,26 @@
 ### Document Chunking & Vector Embeddings (Task 009)
 - `POST /api/documents/[id]/embed` — Accepts optional `{ attemptId?: string, force?: boolean }`. Validates authenticated ownership, chunks extracted `document_pages` deterministically within page bounds (rejecting zero-chunk documents with `422`), acquires/resumes an `embedding_attempt_id` fencing token via `claim_or_resume_document_embedding`, validates input tokens via `countTokens` on `gemini-embedding-2`, generates separate 768-dimensional unit-normalized embeddings in small batches (`15` chunks/batch, up to `4` batches per serverless slice), persists batches to `document_chunk_staging`, and atomically publishes completed `0..N-1` chunks to `document_chunks` via `publish_staged_document_chunks` (`200 OK` with `{ document, embedding: { done, attemptId, processedChunks, totalChunks, model, dimensions } }`, `409 Conflict` on concurrent/stale attempt, `422` on chunk/token limits, `429`/`502`/`503`/`504` on Gemini failures).
 
+### Semantic Search (Task 010)
+- `POST /api/search` — Authenticated semantic vector similarity search across the signed-in user's published document chunks (`runtime = "nodejs"`, `dynamic = "force-dynamic"`, `maxDuration = 30`, `Cache-Control: no-store`).
+  - **Authentication**: Resolves session cookies via `getAuthenticatedContext()` (`supabase.auth.getUser()`) before processing search payloads; unauthenticated requests return `401` (`{ error, code: "UNAUTHORIZED" }`).
+  - **Request Body (`application/json`)**:
+    - `query` (`string`, required): NUL-stripped and whitespace-normalized; `2..500` characters.
+    - `matchThreshold` (`number | string`, optional, default `0.45`): finite cosine similarity threshold in `[0.0, 1.0]`.
+    - `matchCount` (`number | string`, optional, default `8`): integer result limit in `[1, 25]`.
+  - **Execution**: Generates a server-side 768-dimensional L2-normalized query vector using `gemini-embedding-2` with prompt prefix `task: search result | query: ${query}` (`GEMINI_API_KEY` remains server-only) and queries `public.match_document_chunks` via Supabase RPC.
+  - **Success Response (`200 OK`)**:
+    - `{ query, matchThreshold, matchCount, totalMatches, matches }`, where each item in `matches` contains `{ chunkId, documentId, documentTitle, fileName, chunkIndex, pageNumber, content, tokenCount, similarity }`.
+  - **Error Responses (`{ error: string, code: SearchErrorCode }`)**:
+    - `401` (`UNAUTHORIZED`): Missing/invalid user session or SQLSTATE `42501`.
+    - `400` (`INVALID_REQUEST`): Empty, malformed, or non-object JSON payload; invalid `query`, `matchThreshold`, or `matchCount`; token limit exceeded; or SQLSTATE `22023`.
+    - `429` (`RATE_LIMITED`): Gemini query embedding rate limit exceeded.
+    - `502` / `503` (`EMBEDDING_UNAVAILABLE`): Missing/invalid server `GEMINI_API_KEY` or upstream Gemini API/vector failure.
+    - `504` (`TIMEOUT`): Query embedding deadline timeout or PostgreSQL RPC `5s` statement timeout (`57014`).
+    - `500` (`SEARCH_FAILED`): Unexpected database/RPC error (internal SQL details withheld).
+
 ---
 
 ## Planned Endpoints (Future Phases)
 
-- `POST /api/search` — Hybrid keyword + vector similarity search across `document_chunks`.
-- `POST /api/ai/ask` — Grounded Q&A with source citations (`conversations`, `messages`, `message_sources`).
+- `POST /api/ai/ask` — Grounded Q&A with source citations (`conversations`, `messages`, `message_sources`), optionally extending retrieval with hybrid keyword + vector search.
