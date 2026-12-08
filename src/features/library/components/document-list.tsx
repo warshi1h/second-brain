@@ -24,6 +24,7 @@ import type {
 
 interface DocumentListProps {
   readonly documents: readonly DocumentRecord[];
+  readonly highlightedDocumentId?: string | null;
 }
 
 const STATUS_BADGE_CLASSES: Record<DocumentStatus, string> = {
@@ -54,7 +55,10 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-export function DocumentList({ documents }: DocumentListProps) {
+export function DocumentList({
+  documents,
+  highlightedDocumentId = null,
+}: DocumentListProps) {
   const router = useRouter();
   const [pendingDelete, setPendingDelete] = useState<DocumentRecord | null>(
     null,
@@ -298,11 +302,18 @@ export function DocumentList({ documents }: DocumentListProps) {
                 effectiveEmbeddingStatus === "failed") &&
               !isExtracting;
             const activeProgress = embeddingProgressByDoc[doc.id];
+            const isHighlighted = highlightedDocumentId === doc.id;
 
             return (
               <li
                 key={doc.id}
-                className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                id={`document-card-${doc.id}`}
+                tabIndex={-1}
+                className={`flex flex-col gap-4 p-4 transition-colors focus:outline-none sm:flex-row sm:items-center sm:justify-between sm:px-5 ${
+                  isHighlighted
+                    ? "bg-indigo-500/10 ring-1 ring-inset ring-indigo-400/50"
+                    : ""
+                }`}
               >
                 <div className="flex min-w-0 items-start gap-3.5">
                   <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-indigo-400">
