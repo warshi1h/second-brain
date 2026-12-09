@@ -1,5 +1,7 @@
 import "server-only";
 
+import { GEMINI_CHAT_DEFAULT_MODEL } from "@/lib/gemini/constants";
+
 export class GeminiConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -23,4 +25,11 @@ export function requireGeminiApiKey(): string {
     );
   }
   return apiKey;
+}
+
+export function getGeminiChatModel(): string {
+  const override = process.env.GEMINI_CHAT_MODEL?.trim();
+  return override && override.length > 0
+    ? override
+    : GEMINI_CHAT_DEFAULT_MODEL;
 }
