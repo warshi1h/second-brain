@@ -2,12 +2,16 @@ import { DashboardHeader } from "@/features/dashboard/components/dashboard-heade
 import { QuickActions } from "@/features/dashboard/components/quick-actions";
 import { RecentDocuments } from "@/features/dashboard/components/recent-documents";
 import { StatCard } from "@/features/dashboard/components/stat-card";
+import { getUserConversationCount } from "@/services/ai/conversations";
 import { getUserDashboardDocumentSummary } from "@/services/documents/queries";
 import type { DashboardStat } from "@/types/dashboard";
 
 export default async function DashboardOverviewPage() {
-  const { documentCount, recentDocuments } =
-    await getUserDashboardDocumentSummary();
+  const [{ documentCount, recentDocuments }, conversationCount] =
+    await Promise.all([
+      getUserDashboardDocumentSummary(),
+      getUserConversationCount(),
+    ]);
 
   const stats: readonly DashboardStat[] = [
     {
@@ -24,9 +28,12 @@ export default async function DashboardOverviewPage() {
     {
       id: "conversations",
       label: "Conversations",
-      value: 0,
-      statusLabel: "Demo state",
-      description: "Placeholder count. AI chat history is not connected yet.",
+      value: conversationCount,
+      statusLabel: "Chat history",
+      description:
+        conversationCount === 1
+          ? "1 saved AI conversation."
+          : `${conversationCount} saved AI conversations.`,
       icon: "chat",
     },
   ];
@@ -48,7 +55,7 @@ export default async function DashboardOverviewPage() {
             Workspace Summary
           </h2>
           <span className="text-xs text-zinc-500">
-            Live documents · Demo chat metrics
+            Live documents · Live chat history
           </span>
         </div>
 

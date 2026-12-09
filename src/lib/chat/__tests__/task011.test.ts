@@ -1,0 +1,537 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { SearchMatch } from "../../../types/search";
+import { GeminiEmbeddingError } from "../../gemini/validation";
+import {
+  buildMessageSourceInsertPayloads,
+  buildSequentialMessageTimestamps,
+  classifyChatDbError,
+  classifyChatGenerationError,
+  classifySearchFailureForChat,
+  mapConversationRow,
+  mapMessageSourceJoinedRow,
+  orderMessagesChronologically,
+} from "../persistence";
+import {
+  buildCitationPreview,
+  formatChatApiError,
+  hasMissingHistoricalSources,
+  isInsufficientEvidenceMessage,
+  sortConversationsByUpdatedAt,
+  upsertConversationSummary,
+} from "../ui";
+import {
+  CHAT_DEFAULT_MATCH_COUNT,
+  CHAT_DEFAULT_MATCH_THRESHOLD,
+  CHAT_DEFAULT_MODEL,
+  CHAT_HISTORY_CONTEXT_LIMIT,
+  CHAT_MAX_MATCH_COUNT,
+  CHAT_QUESTION_MAX_LENGTH,
+  CHAT_QUESTION_MIN_LENGTH,
+  CONVERSATION_TITLE_MAX_LENGTH,
+  DEFAULT_CONVERSATION_TITLE,
+  NO_RELEVANT_DOCUMENTS_RESPONSE,
+  RAG_GROUNDED_SYSTEM_INSTRUCTION,
+} from "../constants";
+import {
+  buildGroundedRagPrompt,
+  buildInsufficientEvidenceResponse,
+  deduplicateSearchMatches,
+  deriveConversationTitle,
+  normalizeChatQuestion,
+  parseGeneratedAnswerText,
+  parseJsonObjectText,
+  toChatCitations,
+  validateAskChatRequest,
+  validateChatQuestion,
+  validateConversationId,
+  validateConversationTitle,
+} from "../validation";
+
+function makeMatch(overrides: Partial<SearchMatch> = {}): SearchMatch {
+  return {
+    chunkId: "11111111-1111-4111-8111-111111111111",
+    documentId: "22222222-2222-4222-8222-222222222222",
+    documentTitle: "Operating Systems Notes",
+    fileName: "os-notes.pdf",
+    chunkIndex: 0,
+    pageNumber: 3,
+    content: "The scheduler allocates CPU slices to runnable threads.",
+    tokenCount: 12,
+    similarity: 0.84,
+    ...overrides,
+  };
+}
+
+test("chat constants define defaults, grounding prompt, and default model", () => {
+  assert.equal(CHAT_DEFAULT_MODEL, "gemini-3.8-flash");
+  assert.equal(CHAT_QUESTION_MIN_LENGTH, 2);
+  assert.equal(CHAT_QUESTION_MAX_LENGTH, 2_000);
+  assert.equal(CHAT_DEFAULT_MATCH_THRESHOLD, 0.45);
+  assert.equal(CHAT_DEFAULT_MATCH_COUNT, 6);
+  assert.equal(CHAT_MAX_MATCH_COUNT, 10);
+  assert.equal(CHAT_HISTORY_CONTEXT_LIMIT, 6);
+  assert.match(RAG_GROUNDED_SYSTEM_INSTRUCTION, /insufficient evidence/i);
+  assert.match(RAG_GROUNDED_SYSTEM_INSTRUCTION, /\[Source N\]/);
+});
+
+test("normalizeChatQuestion and validateChatQuestion enforce clean length bounds", () => {
+  assert.equal(
+    normalizeChatQuestion("  What\u0000 is RAG?\r\n\r\n\r\nPlease explain.  "),
+    "What is RAG?\n\nPlease explain.",
+  );
+
+  assert.deepEqual(validateChatQuestion("  Why? "), {
+    ok: true,
+    data: "Why?",
+  });
+
+  const maxQuestion = "x".repeat(CHAT_QUESTION_MAX_LENGTH);
+  assert.deepEqual(validateChatQuestion(maxQuestion), {
+    ok: true,
+    data: maxQuestion,
+  });
+
+  assert.equal(validateChatQuestion(null).ok, false);
+  assert.equal(validateChatQuestion("   \n\u0000 ").ok, false);
+  assert.equal(validateChatQuestion("a").ok, false);
+  assert.equal(
+    validateChatQuestion("x".repeat(CHAT_QUESTION_MAX_LENGTH + 1)).ok,
+    false,
+  );
+});
+
+test("validateConversationId, validateConversationTitle, and deriveConversationTitle handle edge cases", () => {
+  assert.deepEqual(validateConversationId(undefined), { ok: true, data: null });
+  assert.deepEqual(validateConversationId(null), { ok: true, data: null });
+  assert.deepEqual(validateConversationId("   "), { ok: true, data: null });
+
+  const uuid = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
+  assert.deepEqual(validateConversationId(` ${uuid} `), {
+    ok: true,
+    data: uuid.toLowerCase(),
+  });
+
+  assert.equal(validateConversationId("not-a-uuid").ok, false);
+  assert.equal(validateConversationId(123).ok, false);
+
+  assert.deepEqual(validateConversationTitle("  Distributed   Systems  "), {
+    ok: true,
+    data: "Distributed Systems",
+  });
+  assert.equal(validateConversationTitle("").ok, false);
+  assert.equal(
+    validateConversationTitle("t".repeat(CONVERSATION_TITLE_MAX_LENGTH + 1)).ok,
+    false,
+  );
+
+  assert.equal(deriveConversationTitle("   "), DEFAULT_CONVERSATION_TITLE);
+  const longQuestion =
+    "How does PostgreSQL HNSW approximate nearest-neighbor search interact with row-level security policies in multi-tenant setups?";
+  const derived = deriveConversationTitle(longQuestion);
+  assert.ok(derived.length <= 80);
+  assert.ok(derived.endsWith("..."));
+});
+
+test("validateAskChatRequest validates question, optional conversationId, threshold, and max 10 chunks", () => {
+  const defaults = validateAskChatRequest({
+    question: "  How does chunking preserve page numbers?  ",
+  });
+  assert.deepEqual(defaults, {
+    ok: true,
+    data: {
+      question: "How does chunking preserve page numbers?",
+      conversationId: null,
+      matchThreshold: 0.45,
+      matchCount: 6,
+    },
+  });
+
+  const explicit = validateAskChatRequest({
+    question: "Summarize key takeaways",
+    conversationId: "11111111-1111-4111-8111-111111111111",
+    matchThreshold: 0.6,
+    matchCount: 10,
+  });
+  assert.deepEqual(explicit, {
+    ok: true,
+    data: {
+      question: "Summarize key takeaways",
+      conversationId: "11111111-1111-4111-8111-111111111111",
+      matchThreshold: 0.6,
+      matchCount: 10,
+    },
+  });
+
+  assert.equal(
+    validateAskChatRequest({
+      question: "Summarize key takeaways",
+      matchCount: 11,
+    }).ok,
+    false,
+  );
+
+  assert.equal(
+    validateAskChatRequest({
+      question: "Summarize key takeaways",
+      matchThreshold: 1.2,
+    }).ok,
+    false,
+  );
+});
+
+test("deduplicateSearchMatches and toChatCitations preserve rank order and number sources sequentially", () => {
+  const m1 = makeMatch({
+    chunkId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    chunkIndex: 2,
+    pageNumber: 5,
+    similarity: 0.91,
+  });
+  const duplicateM1 = makeMatch({
+    chunkId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    similarity: 0.5,
+  });
+  const m2 = makeMatch({
+    chunkId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    chunkIndex: 4,
+    pageNumber: null,
+    similarity: 0.77,
+  });
+
+  const deduped = deduplicateSearchMatches([m1, duplicateM1, m2]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0]?.similarity, 0.91);
+
+  const citations = toChatCitations(deduped);
+  assert.equal(citations[0]?.citationNumber, 1);
+  assert.equal(citations[0]?.pageNumber, 5);
+  assert.equal(citations[1]?.citationNumber, 2);
+  assert.equal(citations[1]?.pageNumber, null);
+});
+
+test("buildGroundedRagPrompt formats bounded history, numbered sources, and rejects empty sources", () => {
+  assert.throws(() =>
+    buildGroundedRagPrompt({
+      question: "What is the CPU policy?",
+      citations: [],
+    }),
+  );
+
+  assert.equal(
+    buildInsufficientEvidenceResponse(),
+    NO_RELEVANT_DOCUMENTS_RESPONSE,
+  );
+
+  const citations = toChatCitations([
+    makeMatch({ pageNumber: 4, chunkIndex: 1, similarity: 0.88 }),
+    makeMatch({
+      chunkId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      pageNumber: null,
+      chunkIndex: 2,
+      similarity: 0.72,
+      content: "Second excerpt without explicit page number.",
+    }),
+  ]);
+
+  const longHistory = Array.from({ length: 10 }, (_, idx) => ({
+    role: idx % 2 === 0 ? ("user" as const) : ("assistant" as const),
+    content: `Turn ${idx}`,
+  }));
+
+  const prompt = buildGroundedRagPrompt({
+    question: "How is CPU time scheduled?",
+    citations,
+    history: longHistory,
+  });
+
+  assert.ok(!prompt.includes("Turn 0"));
+  assert.ok(prompt.includes("Turn 4"));
+  assert.ok(prompt.includes("Turn 9"));
+  assert.ok(prompt.includes("[Source 1]"));
+  assert.ok(prompt.includes("Page 4 | Chunk 1 | Similarity: 88%"));
+  assert.ok(prompt.includes("[Source 2]"));
+  assert.ok(prompt.includes("Page N/A | Chunk 2 | Similarity: 72%"));
+  assert.ok(prompt.includes("USER QUESTION:\nHow is CPU time scheduled?"));
+});
+
+test("parseGeneratedAnswerText extracts valid text and rejects blocked or empty responses", () => {
+  assert.deepEqual(
+    parseGeneratedAnswerText({
+      text: "  According to [Source 1], CPU slices are allocated fairly.  ",
+      candidates: [{ finishReason: "STOP" }],
+    }),
+    {
+      ok: true,
+      data: "According to [Source 1], CPU slices are allocated fairly.",
+    },
+  );
+
+  assert.equal(
+    parseGeneratedAnswerText({
+      text: "Blocked output",
+      promptFeedback: { blockReason: "SAFETY" },
+    }).ok,
+    false,
+  );
+
+  assert.equal(
+    parseGeneratedAnswerText({
+      text: "Partial",
+      candidates: [{ finishReason: "RECITATION" }],
+    }).ok,
+    false,
+  );
+
+  assert.equal(parseGeneratedAnswerText({ text: "   " }).ok, false);
+});
+
+test("persistence mappers preserve metadata, handle array relations, and deduplicate citations", () => {
+  const conv = mapConversationRow({
+    id: "conv-1",
+    title: "OS Concepts",
+    created_at: "2026-12-09T10:00:00.000Z",
+    updated_at: "2026-12-09T10:05:00.000Z",
+  });
+  assert.equal(conv.title, "OS Concepts");
+
+  const mappedObject = mapMessageSourceJoinedRow(
+    {
+      id: "src-1",
+      message_id: "msg-1",
+      document_id: "doc-1",
+      chunk_id: "chunk-1",
+      page_number: 4,
+      chunk_index: 2,
+      similarity_score: 0.89,
+      documents: { title: "OS Book", file_name: "os.pdf" },
+      document_chunks: { content: "Scheduler runs ready queue." },
+    },
+    1,
+  );
+  assert.deepEqual(mappedObject, {
+    citationNumber: 1,
+    sourceId: "src-1",
+    chunkId: "chunk-1",
+    documentId: "doc-1",
+    documentTitle: "OS Book",
+    fileName: "os.pdf",
+    chunkIndex: 2,
+    pageNumber: 4,
+    content: "Scheduler runs ready queue.",
+    similarity: 0.89,
+  });
+
+  const mappedArray = mapMessageSourceJoinedRow(
+    {
+      id: "src-2",
+      message_id: "msg-1",
+      document_id: "doc-2",
+      chunk_id: "chunk-2",
+      page_number: null,
+      chunk_index: 0,
+      similarity_score: 1.2,
+      documents: [{ title: "Notes", file_name: "notes.pdf" }],
+      document_chunks: [{ content: "Body" }],
+    },
+    2,
+  );
+  assert.equal(mappedArray?.pageNumber, null);
+  assert.equal(mappedArray?.similarity, 1);
+
+  assert.equal(
+    mapMessageSourceJoinedRow(
+      {
+        id: "src-3",
+        message_id: "msg-1",
+        document_id: "doc-3",
+        chunk_id: "chunk-3",
+        page_number: 1,
+        chunk_index: 0,
+        similarity_score: 0.7,
+        documents: null,
+        document_chunks: { content: "Orphaned" },
+      },
+      3,
+    ),
+    null,
+  );
+
+  const payloads = buildMessageSourceInsertPayloads({
+    messageId: "msg-1",
+    userId: "user-1",
+    citations: [
+      { ...mappedObject!, citationNumber: 1, similarity: 0.91 },
+      { ...mappedObject!, citationNumber: 2, similarity: 0.45 },
+      { ...mappedArray!, citationNumber: 3, similarity: 0.78 },
+    ],
+  });
+  assert.equal(payloads.length, 2);
+  assert.equal(payloads[0]?.similarity_score, 0.91);
+  assert.equal(payloads[1]?.chunk_id, "chunk-2");
+  assert.equal(payloads[1]?.similarity_score, 0.78);
+});
+
+test("sequential timestamps and chronological message sorting break ties safely", () => {
+  const { userCreatedAt, assistantCreatedAt } =
+    buildSequentialMessageTimestamps(new Date("2026-12-09T10:00:00.000Z"));
+  assert.equal(userCreatedAt, "2026-12-09T10:00:00.000Z");
+  assert.equal(assistantCreatedAt, "2026-12-09T10:00:00.001Z");
+
+  const sorted = orderMessagesChronologically([
+    {
+      id: "b",
+      conversation_id: "conv-1",
+      role: "assistant",
+      content: "Answer",
+      created_at: "2026-12-09T10:00:00.000Z",
+    },
+    {
+      id: "a",
+      conversation_id: "conv-1",
+      role: "user",
+      content: "Question",
+      created_at: "2026-12-09T10:00:00.000Z",
+    },
+  ]);
+  assert.equal(sorted[0]?.role, "user");
+  assert.equal(sorted[1]?.role, "assistant");
+});
+
+test("chat search, generation, and database error classifiers map codes safely", () => {
+  assert.deepEqual(
+    classifySearchFailureForChat({
+      status: 503,
+      code: "EMBEDDING_UNAVAILABLE",
+      error: "Embedding config missing.",
+    }),
+    {
+      status: 503,
+      code: "AI_UNAVAILABLE",
+      error: "Embedding config missing.",
+    },
+  );
+
+  assert.equal(
+    classifyChatGenerationError(
+      new GeminiEmbeddingError({
+        code: "MISSING_API_KEY",
+        message: "secret key",
+        retryable: false,
+        httpStatus: 503,
+      }),
+    ).status,
+    503,
+  );
+  assert.equal(
+    classifyChatGenerationError(
+      new GeminiEmbeddingError({
+        code: "RATE_LIMITED",
+        message: "quota",
+        retryable: true,
+        httpStatus: 429,
+      }),
+    ).code,
+    "RATE_LIMITED",
+  );
+  assert.equal(
+    classifyChatGenerationError(
+      new GeminiEmbeddingError({
+        code: "INVALID_RESPONSE",
+        message: "Gemini blocked the response (SAFETY).",
+        retryable: false,
+        httpStatus: 502,
+      }),
+    ).status,
+    502,
+  );
+
+  assert.equal(classifyChatDbError({ code: "42501", message: "auth" }).status, 401);
+  assert.equal(classifyChatDbError({ code: "P0002", message: "missing" }).status, 404);
+  assert.equal(classifyChatDbError({ code: "23503", message: "fk violation" }).status, 409);
+  assert.equal(classifyChatDbError({ code: "23514", message: "check" }).status, 400);
+  const internalErr = classifyChatDbError({
+    code: "42P01",
+    message: "relation does not exist",
+  });
+  assert.equal(internalErr.status, 500);
+  assert.ok(!internalErr.error.includes("relation"));
+});
+
+test("parseJsonObjectText validates non-empty object JSON payloads", () => {
+  assert.deepEqual(
+    parseJsonObjectText('{"question":"What is pgvector?"}'),
+    {
+      ok: true,
+      data: { question: "What is pgvector?" },
+    },
+  );
+  assert.equal(parseJsonObjectText("   ").ok, false);
+  assert.equal(parseJsonObjectText("{bad json").ok, false);
+  assert.equal(parseJsonObjectText("[]").ok, false);
+  assert.equal(parseJsonObjectText("null").ok, false);
+  assert.equal(parseJsonObjectText('"hello"').ok, false);
+});
+
+test("chat UI helpers sort conversations and distinguish zero-match vs cascade-removed sources", () => {
+  const older = {
+    id: "1",
+    title: "Older",
+    createdAt: "2026-12-09T08:00:00.000Z",
+    updatedAt: "2026-12-09T09:00:00.000Z",
+  };
+  const newer = {
+    id: "2",
+    title: "Newer",
+    createdAt: "2026-12-09T09:30:00.000Z",
+    updatedAt: "2026-12-09T10:00:00.000Z",
+  };
+
+  const sorted = sortConversationsByUpdatedAt([older, newer]);
+  assert.equal(sorted[0]?.id, "2");
+
+  const updatedOlder = {
+    ...older,
+    updatedAt: "2026-12-09T11:00:00.000Z",
+  };
+  const upserted = upsertConversationSummary(sorted, updatedOlder);
+  assert.equal(upserted[0]?.id, "1");
+  assert.equal(upserted.length, 2);
+
+  assert.equal(
+    isInsufficientEvidenceMessage({
+      role: "assistant",
+      content: NO_RELEVANT_DOCUMENTS_RESPONSE,
+      sources: [],
+    }),
+    true,
+  );
+  assert.equal(
+    hasMissingHistoricalSources({
+      role: "assistant",
+      content: NO_RELEVANT_DOCUMENTS_RESPONSE,
+      sources: [],
+    }),
+    false,
+  );
+  assert.equal(
+    hasMissingHistoricalSources({
+      role: "assistant",
+      content: "According to [Source 1], virtual memory isolates processes.",
+      sources: [],
+    }),
+    true,
+  );
+
+  const preview = buildCitationPreview("word ".repeat(60), 50);
+  assert.equal(preview.isTruncated, true);
+  assert.ok(preview.preview.endsWith("..."));
+
+  assert.match(
+    formatChatApiError(401, { error: "nope" }, "fallback"),
+    /session has expired/i,
+  );
+  assert.equal(
+    formatChatApiError(400, { error: "Question is too short." }, "fallback"),
+    "Question is too short.",
+  );
+});

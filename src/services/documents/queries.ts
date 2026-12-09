@@ -137,3 +137,28 @@ export async function getUserDashboardDocumentSummary(): Promise<{
     recentDocuments: data ? (data as DocumentRow[]).map(mapDocumentRow) : [],
   };
 }
+
+export async function getUserIndexedDocumentCount(options?: {
+  readonly context?: Awaited<ReturnType<typeof getAuthenticatedContext>>;
+}): Promise<number> {
+  const context =
+    options?.context === undefined
+      ? await getAuthenticatedContext()
+      : options.context;
+  if (!context) {
+    return 0;
+  }
+
+  const { count, error } = await context.supabase
+    .from("documents")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", context.user.id)
+    .eq("status", "ready")
+    .eq("embedding_status", "ready");
+
+  if (error) {
+    return 0;
+  }
+
+  return count ?? 0;
+}
