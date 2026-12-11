@@ -10,9 +10,11 @@ import {
   requireGeminiApiKey,
 } from "@/lib/gemini/env";
 import {
+  buildGeminiDiagnosticLog,
   classifyGeminiApiError,
   computeRetryBackoffMs,
   GeminiEmbeddingError,
+  type GeminiOperationType,
 } from "@/lib/gemini/validation";
 
 export function createGeminiClient(): GoogleGenAI {
@@ -47,29 +49,68 @@ export async function runGeminiWithRetries<T>(
     readonly timeoutMessage?: string;
     readonly exhaustionMessage?: string;
     readonly abortSignal?: AbortSignal;
+    readonly operationType?: GeminiOperationType;
+    readonly model?: string;
   },
 ): Promise<T> {
   const maxRetries = options.maxRetries ?? MAX_EMBEDDING_RETRIES_PER_BATCH;
   const maxRequestTimeoutMs =
     options.requestTimeoutMs ?? EMBEDDING_BATCH_TIMEOUT_MS;
+  const opType: GeminiOperationType = options.operationType ?? "embedding";
+  const modelName = options.model ?? "unknown";
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const attemptNumber = attempt + 1;
+
     if (options.abortSignal?.aborted) {
-      throw classifyGeminiApiError(
+      const abortClassified = classifyGeminiApiError(
         options.abortSignal.reason ?? new DOMException("Aborted", "AbortError"),
+        opType,
       );
+      console.error(
+        "[Gemini]",
+        JSON.stringify(
+          buildGeminiDiagnosticLog({
+            operation: opType,
+            model: modelName,
+            attempt: attemptNumber,
+            durationMs: 0,
+            rawError: options.abortSignal.reason ?? abortClassified,
+            classifiedError: abortClassified,
+            overrideCauseCode: "CLIENT_ABORTED",
+          }),
+        ),
+      );
+      throw abortClassified;
     }
 
     const remainingMs = options.deadlineMs - Date.now();
     if (remainingMs <= 500) {
-      throw new GeminiEmbeddingError({
+      const budgetError = new GeminiEmbeddingError({
         code: "TIMEOUT",
         message:
           options.timeoutMessage ??
-          "Embedding batch processing ran out of time budget. Please retry to resume.",
+          (opType === "generation"
+            ? "Gemini response generation timed out. Please retry."
+            : "Embedding batch processing ran out of time budget. Please retry to resume."),
         retryable: true,
         httpStatus: 504,
       });
+      console.error(
+        "[Gemini]",
+        JSON.stringify(
+          buildGeminiDiagnosticLog({
+            operation: opType,
+            model: modelName,
+            attempt: attemptNumber,
+            durationMs: 0,
+            rawError: budgetError,
+            classifiedError: budgetError,
+            overrideCauseCode: "DEADLINE_EXCEEDED",
+          }),
+        ),
+      );
+      throw budgetError;
     }
 
     const requestTimeoutMs = Math.min(maxRequestTimeoutMs, remainingMs);
@@ -78,10 +119,27 @@ export async function runGeminiWithRetries<T>(
       ? AbortSignal.any([timeoutSignal, options.abortSignal])
       : timeoutSignal;
 
+    const attemptStartMs = Date.now();
     try {
       return await operation(signal);
     } catch (error) {
-      const classified = classifyGeminiApiError(error);
+      const durationMs = Date.now() - attemptStartMs;
+      const classified = classifyGeminiApiError(error, opType);
+
+      console.error(
+        "[Gemini]",
+        JSON.stringify(
+          buildGeminiDiagnosticLog({
+            operation: opType,
+            model: modelName,
+            attempt: attemptNumber,
+            durationMs,
+            rawError: error,
+            classifiedError: classified,
+          }),
+        ),
+      );
+
       if (
         options.abortSignal?.aborted ||
         !classified.retryable ||
@@ -103,7 +161,9 @@ export async function runGeminiWithRetries<T>(
     code: "TRANSIENT_API_ERROR",
     message:
       options.exhaustionMessage ??
-      "Failed to complete Gemini embedding request after retries.",
+      (opType === "generation"
+        ? "Failed to generate a Gemini response after retries. Please try again."
+        : "Failed to complete Gemini embedding request after retries."),
     retryable: true,
     httpStatus: 502,
   });

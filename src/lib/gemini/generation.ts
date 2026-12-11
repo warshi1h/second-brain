@@ -80,6 +80,8 @@ export async function generateRagAnswer(
       exhaustionMessage:
         "Failed to generate a Gemini response after retries. Please try again.",
       abortSignal: params.abortSignal,
+      operationType: "generation",
+      model,
     },
   );
 

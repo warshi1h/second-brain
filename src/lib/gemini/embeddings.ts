@@ -47,7 +47,11 @@ export async function validateBatchTokenCounts(
         contents,
         config: { abortSignal },
       }),
-    options,
+    {
+      ...options,
+      operationType: "embedding",
+      model: GEMINI_EMBEDDING_MODEL,
+    },
   );
 
   const batchTotalTokens = batchCountResponse.totalTokens ?? 0;
@@ -64,7 +68,11 @@ export async function validateBatchTokenCounts(
           contents: contents[idx]!,
           config: { abortSignal },
         }),
-      options,
+      {
+        ...options,
+        operationType: "embedding",
+        model: GEMINI_EMBEDDING_MODEL,
+      },
     );
 
     const itemTokens = singleResponse.totalTokens ?? 0;
@@ -110,7 +118,11 @@ async function embedPromptsWithGemini(
           abortSignal,
         },
       }),
-    options,
+    {
+      ...options,
+      operationType: "embedding",
+      model: GEMINI_EMBEDDING_MODEL,
+    },
   );
 
   return validateEmbeddingsResponseBatch(

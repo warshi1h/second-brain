@@ -128,50 +128,254 @@ function extractErrorStatusCode(error: unknown): number | null {
     return null;
   }
   const candidate = error as { status?: unknown; statusCode?: unknown };
-  if (typeof candidate.status === "number") {
+  if (typeof candidate.status === "number" && Number.isInteger(candidate.status)) {
     return candidate.status;
   }
-  if (typeof candidate.statusCode === "number") {
+  if (
+    typeof candidate.statusCode === "number" &&
+    Number.isInteger(candidate.statusCode)
+  ) {
     return candidate.statusCode;
   }
   return null;
 }
 
-export function classifyGeminiApiError(error: unknown): GeminiEmbeddingError {
+export type GeminiOperationType = "embedding" | "generation";
+
+const MAX_CAUSE_DEPTH = 4;
+const SAFE_IDENTIFIER_REGEX = /^[A-Za-z0-9_.:-]{1,64}$/;
+const TIMEOUT_CAUSE_CODES = new Set([
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "ETIMEDOUT",
+]);
+const TIMEOUT_ERROR_NAMES = new Set([
+  "AbortError",
+  "TimeoutError",
+  "ConnectTimeoutError",
+  "HeadersTimeoutError",
+  "BodyTimeoutError",
+]);
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EAI_AGAIN",
+  "UND_ERR_SOCKET",
+  "ENOTFOUND",
+  "EPIPE",
+  "ECONNABORTED",
+]);
+
+interface ExtractedErrorDetails {
+  readonly httpStatus: number | null;
+  readonly errorName: string;
+  readonly nestedCauseCode: string | null;
+  readonly codes: readonly string[];
+  readonly names: readonly string[];
+  readonly combinedText: string;
+}
+
+function sanitizeIdentifier(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || !SAFE_IDENTIFIER_REGEX.test(trimmed)) {
+    return null;
+  }
+  const upper = trimmed.toUpperCase();
+  if (
+    upper.includes("KEY") ||
+    upper.includes("TOKEN") ||
+    upper.includes("SECRET") ||
+    upper.includes("AUTH")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function extractErrorDetails(error: unknown): ExtractedErrorDetails {
+  const visited = new Set<object>();
+  let current: unknown = error;
+  let depth = 0;
+
+  let httpStatus: number | null = null;
+  let rootErrorName: string | null = null;
+  let nestedCauseCode: string | null = null;
+  const codes: string[] = [];
+  const names: string[] = [];
+  const textParts: string[] = [];
+
+  while (current !== null && current !== undefined && depth <= MAX_CAUSE_DEPTH) {
+    if (typeof current !== "object") {
+      if (typeof current === "string") {
+        textParts.push(current);
+      }
+      break;
+    }
+
+    if (visited.has(current)) {
+      break;
+    }
+    visited.add(current);
+
+    const status = extractErrorStatusCode(current);
+    if (httpStatus === null && status !== null && status >= 100 && status <= 599) {
+      httpStatus = status;
+    }
+
+    const candidate = current as {
+      name?: unknown;
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+
+    const safeName = sanitizeIdentifier(candidate.name);
+    if (safeName) {
+      names.push(safeName);
+      if (depth === 0) {
+        rootErrorName = safeName;
+      }
+    }
+
+    const safeCode = sanitizeIdentifier(candidate.code);
+    if (safeCode) {
+      codes.push(safeCode.toUpperCase());
+      if (depth > 0 && nestedCauseCode === null) {
+        nestedCauseCode = safeCode.toUpperCase();
+      }
+    }
+
+    if (typeof candidate.name === "string") {
+      textParts.push(candidate.name);
+    }
+    if (typeof candidate.code === "string") {
+      textParts.push(candidate.code);
+    }
+    if (typeof candidate.message === "string") {
+      textParts.push(candidate.message);
+    }
+
+    if (depth > 0 && nestedCauseCode === null && safeName && safeName !== "Error") {
+      nestedCauseCode = safeName;
+    }
+
+    current = candidate.cause;
+    depth += 1;
+  }
+
+  if (nestedCauseCode === null && codes[0]) {
+    nestedCauseCode = codes[0];
+  }
+
+  return {
+    httpStatus,
+    errorName: rootErrorName ?? (error instanceof Error ? "Error" : typeof error),
+    nestedCauseCode,
+    codes,
+    names,
+    combinedText: textParts.join(" ").toLowerCase(),
+  };
+}
+
+export interface GeminiDiagnosticLogEntry {
+  readonly event: "gemini_request_failed";
+  readonly operation: GeminiOperationType;
+  readonly model: string;
+  readonly attempt: number;
+  readonly retryable: boolean;
+  readonly durationMs: number;
+  readonly httpStatus: number | null;
+  readonly errorName: string;
+  readonly errorCategory: GeminiEmbeddingErrorCode;
+  readonly causeCode: string | null;
+}
+
+export function buildGeminiDiagnosticLog(params: {
+  readonly operation: GeminiOperationType;
+  readonly model: string;
+  readonly attempt: number;
+  readonly durationMs: number;
+  readonly rawError: unknown;
+  readonly classifiedError: GeminiEmbeddingError;
+  readonly overrideCauseCode?: string | null;
+}): GeminiDiagnosticLogEntry {
+  const details = extractErrorDetails(params.rawError);
+  const safeModel = sanitizeIdentifier(params.model) ?? "unknown";
+  const safeOverrideCause = sanitizeIdentifier(params.overrideCauseCode);
+
+  return {
+    event: "gemini_request_failed",
+    operation: params.operation,
+    model: safeModel,
+    attempt: Math.max(1, Math.trunc(params.attempt)),
+    retryable: params.classifiedError.retryable,
+    durationMs: Math.max(0, Math.round(params.durationMs)),
+    httpStatus: details.httpStatus,
+    errorName: details.errorName,
+    errorCategory: params.classifiedError.code,
+    causeCode: safeOverrideCause ?? details.nestedCauseCode,
+  };
+}
+
+export function classifyGeminiApiError(
+  error: unknown,
+  operation: GeminiOperationType = "embedding",
+): GeminiEmbeddingError {
   if (error instanceof GeminiEmbeddingError) {
     return error;
   }
 
-  const status = extractErrorStatusCode(error);
-  const name = error instanceof Error ? error.name : "";
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  const normalized = `${name} ${message}`.toLowerCase();
+  const details = extractErrorDetails(error);
+  const status = details.httpStatus;
+  const normalized = details.combinedText;
+  const isGeneration = operation === "generation";
 
   if (
-    name === "AbortError" ||
-    name === "TimeoutError" ||
+    status === 504 ||
+    details.names.some((name) => TIMEOUT_ERROR_NAMES.has(name)) ||
+    details.codes.some((code) => TIMEOUT_CAUSE_CODES.has(code)) ||
     normalized.includes("timed out") ||
-    normalized.includes("timeout")
+    normalized.includes("timeout") ||
+    normalized.includes("deadline_exceeded")
   ) {
     return new GeminiEmbeddingError({
       code: "TIMEOUT",
-      message: "Gemini embedding request timed out. Please retry.",
+      message: isGeneration
+        ? "Gemini response generation timed out. Please retry."
+        : "Gemini embedding request timed out. Please retry.",
       retryable: true,
       httpStatus: 504,
     });
   }
 
-  if (status === 429 || normalized.includes("rate limit") || normalized.includes("resource_exhausted")) {
+  if (
+    status === 429 ||
+    normalized.includes("rate limit") ||
+    normalized.includes("resource_exhausted")
+  ) {
     return new GeminiEmbeddingError({
       code: "RATE_LIMITED",
-      message: "Gemini embedding rate limit reached. Please retry in a moment.",
+      message: isGeneration
+        ? "Gemini generation rate limit reached. Please retry in a moment."
+        : "Gemini embedding rate limit reached. Please retry in a moment.",
       retryable: true,
       httpStatus: 429,
       retryAfterMs: 2_000,
     });
   }
 
-  if (status === 401 || status === 403 || normalized.includes("api key") || normalized.includes("permission")) {
+  if (
+    status === 401 ||
+    status === 403 ||
+    normalized.includes("api key") ||
+    normalized.includes("permission") ||
+    normalized.includes("unauthenticated") ||
+    normalized.includes("unauthorized")
+  ) {
     return new GeminiEmbeddingError({
       code: "INVALID_REQUEST",
       message: "Gemini API credentials or permissions are invalid.",
@@ -180,10 +384,16 @@ export function classifyGeminiApiError(error: unknown): GeminiEmbeddingError {
     });
   }
 
-  if (status === 400 || status === 404 || normalized.includes("invalid_argument")) {
+  if (
+    status === 400 ||
+    status === 404 ||
+    normalized.includes("invalid_argument")
+  ) {
     return new GeminiEmbeddingError({
       code: "INVALID_REQUEST",
-      message: "Gemini rejected the embedding request payload or model configuration.",
+      message: isGeneration
+        ? "Gemini rejected the generation request payload or model configuration."
+        : "Gemini rejected the embedding request payload or model configuration.",
       retryable: false,
       httpStatus: 422,
     });
@@ -191,13 +401,21 @@ export function classifyGeminiApiError(error: unknown): GeminiEmbeddingError {
 
   if (
     (status !== null && status >= 500) ||
+    details.codes.some((code) => TRANSIENT_NETWORK_CODES.has(code)) ||
     normalized.includes("fetch failed") ||
     normalized.includes("econnreset") ||
+    normalized.includes("econnrefused") ||
+    normalized.includes("eai_again") ||
+    normalized.includes("und_err_socket") ||
+    normalized.includes("socket hang up") ||
+    normalized.includes("other side closed") ||
     normalized.includes("network")
   ) {
     return new GeminiEmbeddingError({
       code: "TRANSIENT_API_ERROR",
-      message: "Gemini embedding service is temporarily unavailable. Please retry.",
+      message: isGeneration
+        ? "Gemini response generation service is temporarily unavailable. Please retry."
+        : "Gemini embedding service is temporarily unavailable. Please retry.",
       retryable: true,
       httpStatus: 502,
     });
@@ -205,7 +423,9 @@ export function classifyGeminiApiError(error: unknown): GeminiEmbeddingError {
 
   return new GeminiEmbeddingError({
     code: "TRANSIENT_API_ERROR",
-    message: "Failed to generate embeddings from Gemini.",
+    message: isGeneration
+      ? "Failed to generate a response from Gemini."
+      : "Failed to generate embeddings from Gemini.",
     retryable: false,
     httpStatus: 502,
   });
