@@ -7,6 +7,7 @@ import {
   ExternalLinkIcon,
   SparklesIcon,
 } from "@/components/ui/icons";
+import { MarkdownRenderer } from "@/features/chat/components/markdown-renderer";
 import {
   buildCitationPreview,
   formatChatApiError,
@@ -251,12 +252,12 @@ export function ChatMessageList({
                 <article
                   key={message.id}
                   aria-label={isUser ? "Your message" : "Assistant response"}
-                  className={`flex flex-col ${
+                  className={`flex min-w-0 flex-col ${
                     isUser ? "items-end" : "items-start"
                   }`}
                 >
                   <div
-                    className={`w-full max-w-3xl rounded-xl border p-3.5 sm:p-4 ${
+                    className={`w-full min-w-0 max-w-3xl rounded-xl border p-3.5 sm:p-4 ${
                       isUser
                         ? "border-indigo-500/30 bg-indigo-500/10 text-zinc-100 sm:max-w-xl"
                         : isInsufficientFallback
@@ -298,9 +299,13 @@ export function ChatMessageList({
                       </time>
                     </div>
 
-                    <p className="whitespace-pre-wrap break-words text-xs leading-relaxed sm:text-sm">
-                      {message.content}
-                    </p>
+                    {isUser ? (
+                      <p className="whitespace-pre-wrap break-words text-xs leading-relaxed sm:text-sm">
+                        {message.content}
+                      </p>
+                    ) : (
+                      <MarkdownRenderer content={message.content} />
+                    )}
 
                     {missingHistoricalSources ? (
                       <p className="mt-3 rounded-md border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-[11px] text-zinc-400">

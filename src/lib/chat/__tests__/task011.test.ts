@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SearchMatch } from "../../../types/search";
-import { GeminiEmbeddingError } from "../../gemini/validation";
+import {
+  buildGeminiDiagnosticLog,
+  classifyGeminiApiError,
+  GeminiEmbeddingError,
+} from "../../gemini/validation";
+import {
+  normalizeMathDelimiters,
+  sanitizeMarkdownLinkHref,
+} from "../markdown";
 import {
   buildMessageSourceInsertPayloads,
   buildSequentialMessageTimestamps,
@@ -534,4 +542,266 @@ test("chat UI helpers sort conversations and distinguish zero-match vs cascade-r
     formatChatApiError(400, { error: "Question is too short." }, "fallback"),
     "Question is too short.",
   );
+});
+
+test("normalizeMathDelimiters converts inline and multiline display math outside code", () => {
+  assert.equal(
+    normalizeMathDelimiters(
+      "Inline \\(a^2 + b^2 = c^2\\) and spaced \\( x + y \\).",
+    ),
+    "Inline $a^2 + b^2 = c^2$ and spaced $x + y$.",
+  );
+
+  const multilineInput = [
+    "Equation:",
+    "\\[",
+    "g^x \\equiv h \\pmod{p}",
+    "\\]",
+  ].join("\n");
+  assert.equal(
+    normalizeMathDelimiters(multilineInput),
+    ["Equation:", "$$", "g^x \\equiv h \\pmod{p}", "$$"].join("\n"),
+  );
+
+  const withCode = [
+    "Inline code `\\(not_math\\)` and ``\\[also_code\\]`` stay literal.",
+    "",
+    "```latex",
+    "\\(code_block_inline\\)",
+    "\\[",
+    "code_block_display",
+    "\\]",
+    "```",
+    "",
+    "Outside code: \\(E = mc^2\\).",
+  ].join("\n");
+
+  const normalizedWithCode = normalizeMathDelimiters(withCode);
+  assert.ok(normalizedWithCode.includes("`\\(not_math\\)`"));
+  assert.ok(normalizedWithCode.includes("``\\[also_code\\]``"));
+  assert.ok(normalizedWithCode.includes("\\(code_block_inline\\)"));
+  assert.ok(normalizedWithCode.includes("\\[\ncode_block_display\n\\]"));
+  assert.ok(normalizedWithCode.includes("Outside code: $E = mc^2$."));
+
+  assert.equal(
+    normalizeMathDelimiters("Escaped \\\\(literal\\\\) and \\\\(unclosed"),
+    "Escaped \\\\(literal\\\\) and \\\\(unclosed",
+  );
+  assert.equal(
+    normalizeMathDelimiters("Unclosed \\(x + y and empty \\(  \\)"),
+    "Unclosed \\(x + y and empty \\(  \\)",
+  );
+  assert.equal(
+    normalizeMathDelimiters("Unclosed \\(x + y and valid \\(a + b\\)"),
+    "Unclosed \\(x + y and valid $a + b$",
+  );
+  assert.equal(
+    normalizeMathDelimiters("Unclosed \\(only"),
+    "Unclosed \\(only",
+  );
+  assert.equal(
+    normalizeMathDelimiters("Double backslash inside \\[a \\\\ b\\]"),
+    "Double backslash inside $$a \\\\ b$$",
+  );
+});
+
+test("sanitizeMarkdownLinkHref allows safe URLs and rejects dangerous or malformed targets", () => {
+  assert.equal(
+    sanitizeMarkdownLinkHref("  HTTPS://Example.COM/docs?q=1#top  "),
+    "https://example.com/docs?q=1#top",
+  );
+  assert.equal(
+    sanitizeMarkdownLinkHref("http://localhost:3000/test"),
+    "http://localhost:3000/test",
+  );
+  assert.equal(
+    sanitizeMarkdownLinkHref("MailTo:user@example.com"),
+    "mailto:user@example.com",
+  );
+  assert.equal(sanitizeMarkdownLinkHref("#section-1"), "#section-1");
+  assert.equal(
+    sanitizeMarkdownLinkHref("/dashboard/library?doc=1#page=3"),
+    "/dashboard/library?doc=1#page=3",
+  );
+
+  assert.equal(sanitizeMarkdownLinkHref(undefined), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("   "), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("javascript:alert(1)"), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("JaVaScRiPt:alert(1)"), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("java\nscript:alert(1)"), undefined);
+  assert.equal(
+    sanitizeMarkdownLinkHref("data:text/html,<script>alert(1)</script>"),
+    undefined,
+  );
+  assert.equal(sanitizeMarkdownLinkHref("vbscript:msgbox(1)"), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("//evil.example.com/phish"), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("/\\evil.example.com"), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("mailto:"), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("https://[invalid-host"), undefined);
+  assert.equal(sanitizeMarkdownLinkHref("relative/path/no-slash"), undefined);
+});
+
+test("classifyGeminiApiError handles nested fetch timeout causes, circular causes, and network codes", () => {
+  for (const timeoutCode of [
+    "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT",
+    "UND_ERR_BODY_TIMEOUT",
+    "ETIMEDOUT",
+  ]) {
+    const fetchErr = Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("connect timed out"), {
+        name: "ConnectTimeoutError",
+        code: timeoutCode,
+      }),
+    });
+
+    const genErr = classifyGeminiApiError(fetchErr, "generation");
+    assert.equal(genErr.code, "TIMEOUT");
+    assert.equal(genErr.retryable, true);
+    assert.equal(genErr.httpStatus, 504);
+    assert.equal(
+      genErr.message,
+      "Gemini response generation timed out. Please retry.",
+    );
+
+    const embErr = classifyGeminiApiError(fetchErr, "embedding");
+    assert.equal(embErr.code, "TIMEOUT");
+    assert.equal(
+      embErr.message,
+      "Gemini embedding request timed out. Please retry.",
+    );
+  }
+
+  for (const netCode of [
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "EAI_AGAIN",
+    "UND_ERR_SOCKET",
+  ]) {
+    const netErr = Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("socket glitch"), { code: netCode }),
+    });
+    const classified = classifyGeminiApiError(netErr, "generation");
+    assert.equal(classified.code, "TRANSIENT_API_ERROR");
+    assert.equal(classified.retryable, true);
+    assert.equal(classified.httpStatus, 502);
+    assert.match(classified.message, /response generation/i);
+  }
+
+  const circularA: { name: string; message: string; cause?: unknown } = {
+    name: "CustomError",
+    message: "mystery failure",
+  };
+  const circularB = { name: "Inner", message: "loop", cause: circularA };
+  circularA.cause = circularB;
+
+  const unknownErr = classifyGeminiApiError(circularA, "generation");
+  assert.equal(unknownErr.code, "TRANSIENT_API_ERROR");
+  assert.equal(unknownErr.retryable, false);
+  assert.equal(unknownErr.httpStatus, 502);
+  assert.equal(unknownErr.message, "Failed to generate a response from Gemini.");
+});
+
+test("classifyGeminiApiError distinguishes 429, 500, 503, 504, auth, invalid requests, and operation wording", () => {
+  const explicitTimeout = classifyGeminiApiError(
+    Object.assign(new Error("aborted"), { name: "TimeoutError" }),
+    "generation",
+  );
+  assert.equal(explicitTimeout.code, "TIMEOUT");
+  assert.equal(explicitTimeout.httpStatus, 504);
+  assert.match(explicitTimeout.message, /response generation timed out/i);
+
+  const gatewayTimeout = classifyGeminiApiError({ status: 504 }, "embedding");
+  assert.equal(gatewayTimeout.code, "TIMEOUT");
+  assert.equal(gatewayTimeout.httpStatus, 504);
+
+  const rateLimited = classifyGeminiApiError(
+    { status: 429, message: "RESOURCE_EXHAUSTED" },
+    "generation",
+  );
+  assert.equal(rateLimited.code, "RATE_LIMITED");
+  assert.equal(rateLimited.retryable, true);
+  assert.equal(rateLimited.httpStatus, 429);
+  assert.match(rateLimited.message, /generation rate limit/i);
+
+  const err500 = classifyGeminiApiError({ status: 500 }, "generation");
+  assert.equal(err500.code, "TRANSIENT_API_ERROR");
+  assert.equal(err500.retryable, true);
+
+  const err503 = classifyGeminiApiError({ status: 503 }, "embedding");
+  assert.equal(err503.code, "TRANSIENT_API_ERROR");
+  assert.equal(err503.retryable, true);
+  assert.match(err503.message, /embedding service/i);
+
+  const auth401 = classifyGeminiApiError({ status: 401 }, "generation");
+  assert.equal(auth401.code, "INVALID_REQUEST");
+  assert.equal(auth401.retryable, false);
+  assert.equal(auth401.httpStatus, 502);
+
+  const invalid404 = classifyGeminiApiError(
+    { status: 404, message: "model not found" },
+    "generation",
+  );
+  assert.equal(invalid404.code, "INVALID_REQUEST");
+  assert.equal(invalid404.retryable, false);
+  assert.equal(invalid404.httpStatus, 422);
+  assert.match(invalid404.message, /generation request payload/i);
+});
+
+test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes secrets and user content", () => {
+  const secretToken = "AIzaSySecretApiKey1234567890";
+  const userQuestion = "What is the BSGS algorithm complexity in my PDF?";
+  const rawError = Object.assign(
+    new TypeError(
+      `fetch failed for ?key=${secretToken} question=${userQuestion} vector=[0.12,0.34]`,
+    ),
+    {
+      status: 503,
+      cause: Object.assign(
+        new Error(`Authorization: Bearer ${secretToken} pdf=secret_text`),
+        {
+          name: "ConnectTimeoutError",
+          code: "UND_ERR_CONNECT_TIMEOUT",
+        },
+      ),
+    },
+  );
+
+  const classified = classifyGeminiApiError(rawError, "generation");
+  const entry = buildGeminiDiagnosticLog({
+    operation: "generation",
+    model: "gemini-3.8-flash",
+    attempt: 1,
+    durationMs: 1234.6,
+    rawError,
+    classifiedError: classified,
+  });
+
+  assert.deepEqual(Object.keys(entry).sort(), [
+    "attempt",
+    "causeCode",
+    "durationMs",
+    "errorCategory",
+    "errorName",
+    "event",
+    "httpStatus",
+    "model",
+    "operation",
+    "retryable",
+  ]);
+  assert.equal(entry.event, "gemini_request_failed");
+  assert.equal(entry.operation, "generation");
+  assert.equal(entry.model, "gemini-3.8-flash");
+  assert.equal(entry.attempt, 1);
+  assert.equal(entry.durationMs, 1235);
+  assert.equal(entry.httpStatus, 503);
+  assert.equal(entry.errorName, "TypeError");
+  assert.equal(entry.errorCategory, "TIMEOUT");
+  assert.equal(entry.causeCode, "UND_ERR_CONNECT_TIMEOUT");
+
+  const serialized = JSON.stringify(entry);
+  assert.ok(!serialized.includes(secretToken));
+  assert.ok(!serialized.includes("BSGS"));
+  assert.ok(!serialized.includes("0.12"));
+  assert.ok(!serialized.includes("Bearer"));
 });
