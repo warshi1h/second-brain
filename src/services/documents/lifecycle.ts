@@ -73,6 +73,7 @@ export async function prepareDocumentUpload(input: {
     .insert({
       id: documentId,
       user_id: context.user.id,
+      source_type: "pdf",
       title: validated.data.title,
       file_name: validated.data.safeFileName,
       file_path: filePath,
@@ -100,7 +101,8 @@ export async function prepareDocumentUpload(input: {
       .from("documents")
       .delete()
       .eq("id", documentId)
-      .eq("user_id", context.user.id);
+      .eq("user_id", context.user.id)
+      .eq("source_type", "pdf");
 
     if (cleanupDeleteError) {
       await context.supabase
@@ -110,7 +112,8 @@ export async function prepareDocumentUpload(input: {
           error_message: "Failed to initialize upload URL.",
         })
         .eq("id", documentId)
-        .eq("user_id", context.user.id);
+        .eq("user_id", context.user.id)
+        .eq("source_type", "pdf");
     }
 
     return {
@@ -148,6 +151,7 @@ export async function finalizeDocumentUpload(
     .select(DOCUMENT_SELECT_COLUMNS)
     .eq("id", documentId)
     .eq("user_id", context.user.id)
+    .eq("source_type", "pdf")
     .maybeSingle();
 
   if (fetchError) {
@@ -185,7 +189,8 @@ export async function finalizeDocumentUpload(
         error_message: "Uploaded file was not found in storage.",
       })
       .eq("id", currentDoc.id)
-      .eq("user_id", context.user.id);
+      .eq("user_id", context.user.id)
+      .eq("source_type", "pdf");
 
     return {
       ok: false,
@@ -213,7 +218,8 @@ export async function finalizeDocumentUpload(
           error_message: "Uploaded file was missing or unreadable in storage.",
         })
         .eq("id", currentDoc.id)
-        .eq("user_id", context.user.id);
+        .eq("user_id", context.user.id)
+        .eq("source_type", "pdf");
 
       return {
         ok: false,
@@ -247,7 +253,8 @@ export async function finalizeDocumentUpload(
         error_message: "Uploaded content is not a valid PDF document.",
       })
       .eq("id", currentDoc.id)
-      .eq("user_id", context.user.id);
+      .eq("user_id", context.user.id)
+      .eq("source_type", "pdf");
 
     return {
       ok: false,
@@ -271,7 +278,8 @@ export async function finalizeDocumentUpload(
         error_message: "Uploaded file size exceeds the allowed limit.",
       })
       .eq("id", currentDoc.id)
-      .eq("user_id", context.user.id);
+      .eq("user_id", context.user.id)
+      .eq("source_type", "pdf");
 
     return {
       ok: false,
@@ -289,6 +297,7 @@ export async function finalizeDocumentUpload(
     })
     .eq("id", currentDoc.id)
     .eq("user_id", context.user.id)
+    .eq("source_type", "pdf")
     .select(DOCUMENT_SELECT_COLUMNS)
     .single();
 
@@ -321,6 +330,7 @@ export async function abortOrFailDocumentUpload(
     .select("id, file_path, status")
     .eq("id", documentId)
     .eq("user_id", context.user.id)
+    .eq("source_type", "pdf")
     .maybeSingle();
 
   if (fetchError) {
@@ -356,7 +366,8 @@ export async function abortOrFailDocumentUpload(
       .from("documents")
       .delete()
       .eq("id", existingRow.id)
-      .eq("user_id", context.user.id);
+      .eq("user_id", context.user.id)
+      .eq("source_type", "pdf");
 
     if (deleteError) {
       return {
@@ -377,7 +388,8 @@ export async function abortOrFailDocumentUpload(
         options.reason?.trim().slice(0, 240) || "Upload failed or was interrupted.",
     })
     .eq("id", existingRow.id)
-    .eq("user_id", context.user.id);
+    .eq("user_id", context.user.id)
+    .eq("source_type", "pdf");
 
   if (updateError) {
     return {
@@ -407,6 +419,7 @@ export async function deleteUserDocument(
     .select("id, file_path")
     .eq("id", documentId)
     .eq("user_id", context.user.id)
+    .eq("source_type", "pdf")
     .maybeSingle();
 
   if (fetchError) {
@@ -435,7 +448,8 @@ export async function deleteUserDocument(
     .from("documents")
     .delete()
     .eq("id", existingRow.id)
-    .eq("user_id", context.user.id);
+    .eq("user_id", context.user.id)
+    .eq("source_type", "pdf");
 
   if (deleteError) {
     return {
@@ -467,6 +481,7 @@ export async function createDocumentSignedDownloadUrl(
     .select("id, file_name, file_path, status")
     .eq("id", documentId)
     .eq("user_id", context.user.id)
+    .eq("source_type", "pdf")
     .maybeSingle();
 
   if (fetchError) {

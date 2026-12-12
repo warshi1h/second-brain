@@ -67,6 +67,7 @@ async function fetchUpdatedDocument(
     .select(DOCUMENT_SELECT_COLUMNS)
     .eq("id", documentId)
     .eq("user_id", userId)
+    .eq("source_type", "pdf")
     .maybeSingle();
 
   if (error || !data) {
@@ -91,6 +92,7 @@ async function recordPreClaimFailure(
     })
     .eq("id", documentId)
     .eq("user_id", userId)
+    .eq("source_type", "pdf")
     .neq("embedding_status", "processing");
 }
 
@@ -147,6 +149,7 @@ export async function embedUserDocument(
     .select(`${DOCUMENT_SELECT_COLUMNS}, processing_attempt_id`)
     .eq("id", documentId)
     .eq("user_id", user.id)
+    .eq("source_type", "pdf")
     .maybeSingle();
 
   if (docError) {

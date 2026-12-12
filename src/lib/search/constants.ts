@@ -2,6 +2,8 @@ export const SEARCH_QUERY_MIN_LENGTH = 2 as const;
 
 export const SEARCH_QUERY_MAX_LENGTH = 500 as const;
 
+export const SEARCH_SOURCE_TYPES = ["pdf", "note"] as const;
+
 /** Default cosine similarity threshold (`public.match_document_chunks` DEFAULT 0.45) */
 export const SEARCH_DEFAULT_MATCH_THRESHOLD = 0.45 as const;
 

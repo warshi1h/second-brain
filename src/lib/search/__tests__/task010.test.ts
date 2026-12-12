@@ -25,6 +25,7 @@ import {
   SEARCH_MIN_MATCH_THRESHOLD,
   SEARCH_QUERY_MAX_LENGTH,
   SEARCH_QUERY_MIN_LENGTH,
+  SEARCH_SOURCE_TYPES,
 } from "../constants";
 import {
   normalizeSearchQuery,
@@ -32,6 +33,7 @@ import {
   validateMatchThreshold,
   validateSearchQuery,
   validateSearchRequest,
+  validateSourceTypes,
 } from "../validation";
 
 test("search constants align with database RPC bounds and defaults", () => {
@@ -43,6 +45,7 @@ test("search constants align with database RPC bounds and defaults", () => {
   assert.equal(SEARCH_MIN_MATCH_COUNT, 1);
   assert.equal(SEARCH_DEFAULT_MATCH_COUNT, 8);
   assert.equal(SEARCH_MAX_MATCH_COUNT, 25);
+  assert.deepEqual(SEARCH_SOURCE_TYPES, ["pdf", "note"]);
   assert.equal(GEMINI_EMBEDDING_DIMENSIONS, 768);
 });
 
@@ -115,6 +118,23 @@ test("validateMatchCount enforces integer range 1..25 and default 8", () => {
   assert.equal(validateMatchCount([]).ok, false);
 });
 
+test("validateSourceTypes supports omitted default, deduplication, and rejects invalid values", () => {
+  assert.deepEqual(validateSourceTypes(undefined), { ok: true, data: null });
+  assert.deepEqual(validateSourceTypes(null), { ok: true, data: null });
+  assert.deepEqual(validateSourceTypes([]), { ok: true, data: null });
+  assert.deepEqual(validateSourceTypes(["pdf"]), { ok: true, data: ["pdf"] });
+  assert.deepEqual(validateSourceTypes(["  NOTE ", "pdf", "note"]), {
+    ok: true,
+    data: ["note", "pdf"],
+  });
+
+  assert.equal(validateSourceTypes("pdf").ok, false);
+  assert.equal(validateSourceTypes(123).ok, false);
+  assert.equal(validateSourceTypes(["docx"]).ok, false);
+  assert.equal(validateSourceTypes(["pdf", 42]).ok, false);
+  assert.equal(validateSourceTypes([""]).ok, false);
+});
+
 test("validateSearchRequest validates combined search payload sequentially", () => {
   const withDefaults = validateSearchRequest({
     query: "  chunked retrieval pipeline  ",
@@ -125,6 +145,7 @@ test("validateSearchRequest validates combined search payload sequentially", () 
       query: "chunked retrieval pipeline",
       matchThreshold: 0.45,
       matchCount: 8,
+      sourceTypes: null,
     },
   });
 
@@ -132,6 +153,7 @@ test("validateSearchRequest validates combined search payload sequentially", () 
     query: "attention mechanism",
     matchThreshold: 0.65,
     matchCount: 15,
+    sourceTypes: ["note", "pdf"],
   });
   assert.deepEqual(withOverrides, {
     ok: true,
@@ -139,8 +161,15 @@ test("validateSearchRequest validates combined search payload sequentially", () 
       query: "attention mechanism",
       matchThreshold: 0.65,
       matchCount: 15,
+      sourceTypes: ["note", "pdf"],
     },
   });
+
+  const badSourceTypes = validateSearchRequest({
+    query: "valid query",
+    sourceTypes: ["image"],
+  });
+  assert.equal(badSourceTypes.ok, false);
 
   const badQuery = validateSearchRequest({
     query: "x",
@@ -241,12 +270,14 @@ test("formatPgVectorLiteral serializes 768-dim finite vectors and rejects malfor
   assert.throws(() => formatPgVectorLiteral(badVec));
 });
 
-test("mapMatchDocumentChunksRow preserves nullable metadata and normalizes similarity", () => {
+test("mapMatchDocumentChunksRow preserves nullable metadata, maps sourceType/noteId, and normalizes similarity", () => {
   const mapped = mapMatchDocumentChunksRow({
     chunk_id: "chunk-1",
     document_id: "doc-1",
     document_title: "Architecture Spec",
     file_name: "spec.pdf",
+    source_type: "pdf",
+    note_id: null,
     chunk_index: 4,
     page_number: null,
     content: "Relevant excerpt from specification.",
@@ -259,6 +290,8 @@ test("mapMatchDocumentChunksRow preserves nullable metadata and normalizes simil
     documentId: "doc-1",
     documentTitle: "Architecture Spec",
     fileName: "spec.pdf",
+    sourceType: "pdf",
+    noteId: null,
     chunkIndex: 4,
     pageNumber: null,
     content: "Relevant excerpt from specification.",
@@ -266,17 +299,38 @@ test("mapMatchDocumentChunksRow preserves nullable metadata and normalizes simil
     similarity: 0.875,
   });
 
+  const noteMapped = mapMatchDocumentChunksRow({
+    chunk_id: "chunk-note-1",
+    document_id: "doc-note-1",
+    document_title: "System Design Notes",
+    file_name: "note.md",
+    source_type: "note",
+    note_id: "  note-uuid-1  ",
+    chunk_index: 0,
+    page_number: null,
+    content: "Notes chunk excerpt.",
+    token_count: 14,
+    similarity: 0.91,
+  });
+  assert.equal(noteMapped.sourceType, "note");
+  assert.equal(noteMapped.noteId, "note-uuid-1");
+  assert.equal(noteMapped.pageNumber, null);
+
   const clamped = mapMatchDocumentChunksRow({
     chunk_id: "chunk-2",
     document_id: "doc-2",
     document_title: "Doc 2",
     file_name: "doc2.pdf",
+    source_type: "unexpected",
+    note_id: "should-be-ignored-for-pdf",
     chunk_index: 0,
     page_number: 3,
     content: "Body",
     token_count: 120,
     similarity: 1.000001,
   });
+  assert.equal(clamped.sourceType, "pdf");
+  assert.equal(clamped.noteId, null);
   assert.equal(clamped.pageNumber, 3);
   assert.equal(clamped.tokenCount, 120);
   assert.equal(clamped.similarity, 1);

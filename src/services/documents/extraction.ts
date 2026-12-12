@@ -110,6 +110,7 @@ async function markProcessingFailed(
     })
     .eq("id", documentId)
     .eq("user_id", userId)
+    .eq("source_type", "pdf")
     .eq("status", "processing")
     .eq("processing_attempt_id", attemptId);
 }
@@ -141,6 +142,7 @@ export async function processUserDocument(
     .select(DOCUMENT_SELECT_COLUMNS)
     .eq("id", documentId)
     .eq("user_id", user.id)
+    .eq("source_type", "pdf")
     .maybeSingle();
 
   if (fetchError) {
@@ -188,6 +190,7 @@ export async function processUserDocument(
       })
       .eq("id", documentId)
       .eq("user_id", user.id)
+      .eq("source_type", "pdf")
       .eq("status", existingDoc.status)
       .neq("embedding_status", "processing")
       .is("processing_attempt_id", null)
@@ -230,6 +233,7 @@ export async function processUserDocument(
       })
       .eq("id", documentId)
       .eq("user_id", user.id)
+      .eq("source_type", "pdf")
       .eq("status", "processing")
       .neq("embedding_status", "processing")
       .lt("updated_at", staleCutoffIso)
@@ -310,6 +314,7 @@ export async function processUserDocument(
       .select(DOCUMENT_SELECT_COLUMNS)
       .eq("id", documentId)
       .eq("user_id", user.id)
+      .eq("source_type", "pdf")
       .single();
 
     if (updatedFetchError || !updatedDoc) {

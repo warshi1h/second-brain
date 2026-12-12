@@ -62,6 +62,8 @@ function makeMatch(overrides: Partial<SearchMatch> = {}): SearchMatch {
     documentId: "22222222-2222-4222-8222-222222222222",
     documentTitle: "Operating Systems Notes",
     fileName: "os-notes.pdf",
+    sourceType: "pdf",
+    noteId: null,
     chunkIndex: 0,
     pageNumber: 3,
     content: "The scheduler allocates CPU slices to runnable threads.",

@@ -1,5 +1,6 @@
 import type {
   SearchRequestInput,
+  SearchSourceType,
   ValidatedSearchParams,
 } from "../../types/search";
 import type { ValidationResult } from "../documents/validation";
@@ -12,6 +13,7 @@ import {
   SEARCH_MIN_MATCH_THRESHOLD,
   SEARCH_QUERY_MAX_LENGTH,
   SEARCH_QUERY_MIN_LENGTH,
+  SEARCH_SOURCE_TYPES,
 } from "./constants";
 
 const NUMERIC_THRESHOLD_REGEX = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
@@ -145,6 +147,59 @@ export function validateMatchCount(
 }
 
 /**
+ * Validates optional source type filters (`["pdf"]`, `["note"]`, or both),
+ * returning `null` when omitted or empty so search covers all sources.
+ */
+export function validateSourceTypes(
+  rawSourceTypes: unknown,
+): ValidationResult<readonly SearchSourceType[] | null> {
+  if (rawSourceTypes === undefined || rawSourceTypes === null) {
+    return { ok: true, data: null };
+  }
+
+  if (!Array.isArray(rawSourceTypes)) {
+    return {
+      ok: false,
+      error: 'Source types must be an array containing "pdf" or "note".',
+    };
+  }
+
+  const normalized: SearchSourceType[] = [];
+  const seen = new Set<SearchSourceType>();
+
+  for (const rawItem of rawSourceTypes) {
+    if (typeof rawItem !== "string") {
+      return {
+        ok: false,
+        error: 'Source types may only contain "pdf" or "note".',
+      };
+    }
+
+    const candidate = rawItem.trim().toLowerCase();
+    if (
+      !SEARCH_SOURCE_TYPES.includes(candidate as SearchSourceType)
+    ) {
+      return {
+        ok: false,
+        error: 'Source types may only contain "pdf" or "note".',
+      };
+    }
+
+    const typed = candidate as SearchSourceType;
+    if (!seen.has(typed)) {
+      seen.add(typed);
+      normalized.push(typed);
+    }
+  }
+
+  if (normalized.length === 0) {
+    return { ok: true, data: null };
+  }
+
+  return { ok: true, data: normalized };
+}
+
+/**
  * Validates all semantic search request inputs consistently with the database RPC contract.
  */
 export function validateSearchRequest(
@@ -165,12 +220,18 @@ export function validateSearchRequest(
     return countResult;
   }
 
+  const sourceTypesResult = validateSourceTypes(input.sourceTypes);
+  if (!sourceTypesResult.ok) {
+    return sourceTypesResult;
+  }
+
   return {
     ok: true,
     data: {
       query: queryResult.data,
       matchThreshold: thresholdResult.data,
       matchCount: countResult.data,
+      sourceTypes: sourceTypesResult.data,
     },
   };
 }

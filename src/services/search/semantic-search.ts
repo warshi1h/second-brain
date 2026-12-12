@@ -61,7 +61,7 @@ export async function searchUserDocuments(
     };
   }
 
-  const { query, matchThreshold, matchCount } = validated.data;
+  const { query, matchThreshold, matchCount, sourceTypes } = validated.data;
 
   let queryVector: number[];
   try {
@@ -95,6 +95,7 @@ export async function searchUserDocuments(
     p_query_embedding: vectorLiteral,
     p_match_threshold: matchThreshold,
     p_match_count: matchCount,
+    p_source_types: sourceTypes ? [...sourceTypes] : null,
   });
 
   if (error) {
@@ -125,6 +126,7 @@ export async function searchUserDocuments(
       query,
       matchThreshold,
       matchCount,
+      sourceTypes,
       totalMatches: matches.length,
       matches,
     },

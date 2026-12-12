@@ -2,6 +2,7 @@ import type {
   MatchDocumentChunksRpcRow,
   SearchErrorCode,
   SearchMatch,
+  SearchSourceType,
 } from "../../types/search";
 import { GEMINI_EMBEDDING_DIMENSIONS } from "../gemini/constants";
 import { GeminiEmbeddingError } from "../gemini/validation";
@@ -37,6 +38,15 @@ export function formatPgVectorLiteral(
 }
 
 /**
+ * Normalizes `public.match_document_chunks.source_type` safely to a known source type.
+ */
+export function normalizeSearchSourceType(
+  sourceType: string | null | undefined,
+): SearchSourceType {
+  return sourceType === "note" ? "note" : "pdf";
+}
+
+/**
  * Maps a single snake_case row from `public.match_document_chunks` to `SearchMatch`.
  */
 export function mapMatchDocumentChunksRow(
@@ -45,12 +55,21 @@ export function mapMatchDocumentChunksRow(
   const similarity = Number.isFinite(row.similarity)
     ? Math.max(0, Math.min(1, row.similarity))
     : 0;
+  const sourceType = normalizeSearchSourceType(row.source_type);
+  const noteId =
+    sourceType === "note" &&
+    typeof row.note_id === "string" &&
+    row.note_id.trim().length > 0
+      ? row.note_id.trim()
+      : null;
 
   return {
     chunkId: row.chunk_id,
     documentId: row.document_id,
     documentTitle: row.document_title,
     fileName: row.file_name,
+    sourceType,
+    noteId,
     chunkIndex: row.chunk_index,
     pageNumber: row.page_number ?? null,
     content: row.content,

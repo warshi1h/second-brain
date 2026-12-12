@@ -96,6 +96,7 @@ export async function listUserDocuments(limit?: number): Promise<DocumentRecord[
     .from("documents")
     .select(DOCUMENT_SELECT_COLUMNS)
     .eq("user_id", context.user.id)
+    .eq("source_type", "pdf")
     .order("created_at", { ascending: false });
 
   if (typeof limit === "number" && limit > 0) {
@@ -123,11 +124,13 @@ export async function getUserDashboardDocumentSummary(): Promise<{
     context.supabase
       .from("documents")
       .select("id", { count: "exact", head: true })
-      .eq("user_id", context.user.id),
+      .eq("user_id", context.user.id)
+      .eq("source_type", "pdf"),
     context.supabase
       .from("documents")
       .select(DOCUMENT_SELECT_COLUMNS)
       .eq("user_id", context.user.id)
+      .eq("source_type", "pdf")
       .order("created_at", { ascending: false })
       .limit(5),
   ]);
