@@ -120,31 +120,40 @@ function splitKeepingBoundary(text: string, separator: string): string[] {
   return pieces;
 }
 
-function splitTextRecursively(
+interface RecursiveSegment {
+  readonly text: string;
+  readonly joinerBefore: string;
+}
+
+function splitTextRecursivelyWithSeparators(
   text: string,
   maxSegmentChars: number,
   separatorIndex = 0,
-): string[] {
+  incomingJoiner = "",
+): RecursiveSegment[] {
   const cleaned = text.trim();
   if (cleaned.length === 0) {
     return [];
   }
   if (cleaned.length <= maxSegmentChars) {
-    return [cleaned];
+    return [{ text: cleaned, joinerBefore: incomingJoiner }];
   }
 
   for (let idx = separatorIndex; idx < SPLIT_SEPARATORS.length; idx += 1) {
     const separator = SPLIT_SEPARATORS[idx] ?? "";
     if (separator === "") {
       const codePoints = Array.from(cleaned);
-      const slices: string[] = [];
+      const slices: RecursiveSegment[] = [];
       for (let start = 0; start < codePoints.length; start += maxSegmentChars) {
         const piece = codePoints
           .slice(start, start + maxSegmentChars)
           .join("")
           .trim();
         if (piece.length > 0) {
-          slices.push(piece);
+          slices.push({
+            text: piece,
+            joinerBefore: slices.length === 0 ? incomingJoiner : "",
+          });
         }
       }
       return slices;
@@ -159,33 +168,47 @@ function splitTextRecursively(
       continue;
     }
 
-    const result: string[] = [];
+    const result: RecursiveSegment[] = [];
     let buffer = "";
+    let bufferJoinerBefore = "";
 
     const joiner = separator === "\n\n" ? "\n\n" : separator === "\n" ? "\n" : " ";
 
-    for (const part of parts) {
+    for (let partIdx = 0; partIdx < parts.length; partIdx += 1) {
+      const part = parts[partIdx]!;
+      const partJoinerBefore = partIdx === 0 ? incomingJoiner : joiner;
+
       if (part.length > maxSegmentChars) {
         if (buffer.length > 0) {
-          result.push(buffer);
+          result.push({ text: buffer, joinerBefore: bufferJoinerBefore });
           buffer = "";
+          bufferJoinerBefore = "";
         }
-        result.push(...splitTextRecursively(part, maxSegmentChars, idx + 1));
+        result.push(
+          ...splitTextRecursivelyWithSeparators(
+            part,
+            maxSegmentChars,
+            idx + 1,
+            partJoinerBefore,
+          ),
+        );
         continue;
       }
 
       if (buffer.length === 0) {
         buffer = part;
+        bufferJoinerBefore = partJoinerBefore;
       } else if (buffer.length + joiner.length + part.length <= maxSegmentChars) {
         buffer = `${buffer}${joiner}${part}`;
       } else {
-        result.push(buffer);
+        result.push({ text: buffer, joinerBefore: bufferJoinerBefore });
         buffer = part;
+        bufferJoinerBefore = partJoinerBefore;
       }
     }
 
     if (buffer.length > 0) {
-      result.push(buffer);
+      result.push({ text: buffer, joinerBefore: bufferJoinerBefore });
     }
 
     if (result.length > 0) {
@@ -193,7 +216,7 @@ function splitTextRecursively(
     }
   }
 
-  return [cleaned];
+  return [{ text: cleaned, joinerBefore: incomingJoiner }];
 }
 
 function extractWordAlignedTail(text: string, maxOverlapChars: number): string {
@@ -218,23 +241,42 @@ function extractWordAlignedTail(text: string, maxOverlapChars: number): string {
   return rawTail.trim();
 }
 
-function chunkNormalizedPage(
-  pageText: string,
-  targetChars: number,
-  maxChars: number,
-  overlapChars: number,
+export interface ChunkNormalizedTextOptions {
+  readonly targetChars: number;
+  readonly maxChars: number;
+  readonly overlapChars: number;
+  readonly segmentJoiner?: string;
+  readonly preserveSeparators?: boolean;
+}
+
+/**
+ * Splits normalized plain text or Markdown into bounded recursive chunks with
+ * word-aligned overlap, either using a fixed segment joiner or preserving the
+ * original boundary separator between segments.
+ */
+export function chunkNormalizedText(
+  text: string,
+  options: ChunkNormalizedTextOptions,
 ): string[] {
-  if (pageText.length <= maxChars) {
-    return [pageText];
+  const {
+    targetChars,
+    maxChars,
+    overlapChars,
+    segmentJoiner = " ",
+    preserveSeparators = false,
+  } = options;
+
+  if (text.length <= maxChars) {
+    return [text];
   }
 
-  const segments = splitTextRecursively(
-    pageText,
+  const segments = splitTextRecursivelyWithSeparators(
+    text,
     Math.max(100, Math.min(targetChars, maxChars - Math.min(overlapChars, 300))),
   );
 
   if (segments.length <= 1) {
-    return segments;
+    return segments.map((seg) => seg.text);
   }
 
   const chunks: string[] = [];
@@ -246,8 +288,10 @@ function chunkNormalizedPage(
     const startCursor = segCursor;
 
     while (segCursor < segments.length) {
-      const seg = segments[segCursor] ?? "";
-      const candidate = current.length === 0 ? seg : `${current} ${seg}`;
+      const seg = segments[segCursor]!;
+      const activeJoiner = preserveSeparators ? seg.joinerBefore : segmentJoiner;
+      const candidate =
+        current.length === 0 ? seg.text : `${current}${activeJoiner}${seg.text}`;
 
       if (
         current.length === 0 ||
@@ -266,8 +310,8 @@ function chunkNormalizedPage(
 
     // Guarantee forward progress if carryPrefix alone blocked the first new segment.
     if (segCursor === startCursor) {
-      const seg = segments[segCursor] ?? "";
-      current = seg.slice(0, maxChars).trim();
+      const seg = segments[segCursor]!;
+      current = seg.text.slice(0, maxChars).trim();
       segCursor += 1;
     }
 
@@ -280,13 +324,33 @@ function chunkNormalizedPage(
       break;
     }
 
-    const nextSegLen = (segments[segCursor] ?? "").length;
-    const maxAllowedCarry = Math.max(0, maxChars - nextSegLen - 1);
+    const nextSeg = segments[segCursor]!;
+    const nextJoinerLength = (
+      preserveSeparators ? nextSeg.joinerBefore : segmentJoiner
+    ).length;
+    const maxAllowedCarry = Math.max(
+      0,
+      maxChars - nextSeg.text.length - nextJoinerLength,
+    );
     const desiredOverlap = Math.min(overlapChars, maxAllowedCarry);
     carryPrefix = extractWordAlignedTail(finalized, desiredOverlap);
   }
 
   return chunks;
+}
+
+function chunkNormalizedPage(
+  pageText: string,
+  targetChars: number,
+  maxChars: number,
+  overlapChars: number,
+): string[] {
+  return chunkNormalizedText(pageText, {
+    targetChars,
+    maxChars,
+    overlapChars,
+    segmentJoiner: " ",
+  });
 }
 
 export function computeChunkSpecHash(
