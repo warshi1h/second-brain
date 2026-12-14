@@ -222,3 +222,7 @@ pnpm exec jiti src/lib/notes/__tests__/task012-notes-backend.test.ts
 1. Inspect schema/API contracts in [`docs/`](./docs) before changing backend payloads or migrations.
 2. Keep server secrets (`GEMINI_API_KEY`) strictly behind `import "server-only"` modules and preserve user-scoped Supabase RLS.
 3. Run `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm build`, and all `jiti` unit test suites before committing changes or pushing migrations.
+
+### December 14, 2026
+- Updated project documentation to reflect the implemented authentication, PDF ingestion, semantic search, and RAG chat capabilities.
+- Documented the current Notes foundation and pending implementation milestones.
