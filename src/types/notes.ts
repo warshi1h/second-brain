@@ -5,6 +5,7 @@ export type NoteIndexingState = "empty" | EmbeddingStatus;
 export type NoteErrorCode =
   | "UNAUTHORIZED"
   | "INVALID_REQUEST"
+  | "PAYLOAD_TOO_LARGE"
   | "NOT_FOUND"
   | "VERSION_CONFLICT"
   | "EMBEDDING_IN_PROGRESS"

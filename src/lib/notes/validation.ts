@@ -30,6 +30,17 @@ import {
 const TEXT_ENCODER = new TextEncoder();
 const POSITIVE_INTEGER_REGEX = /^\d+$/;
 const MAX_RAW_TAGS_ARRAY_LENGTH = 100;
+const MAX_RAW_LIST_QUERY_STRING_LENGTH = 1_000;
+const MAX_RAW_LIST_TAG_STRING_LENGTH = 256;
+const ALLOWED_LIST_NOTES_QUERY_KEYS = [
+  "query",
+  "tag",
+  "pinned",
+  "limit",
+] as const;
+const ALLOWED_LIST_NOTES_QUERY_KEY_SET = new Set<string>(
+  ALLOWED_LIST_NOTES_QUERY_KEYS,
+);
 
 export function containsNulByte(value: string): boolean {
   return value.includes("\u0000");
@@ -386,6 +397,12 @@ export function validateListNotesInput(
         error: "Search query contains an invalid character.",
       };
     }
+    if (input.query.length > MAX_RAW_LIST_QUERY_STRING_LENGTH) {
+      return {
+        ok: false,
+        error: `Search query must not exceed ${NOTES_SEARCH_QUERY_MAX_LENGTH} characters.`,
+      };
+    }
     const trimmed = input.query.trim();
     if (countUnicodeChars(trimmed) > NOTES_SEARCH_QUERY_MAX_LENGTH) {
       return {
@@ -403,6 +420,12 @@ export function validateListNotesInput(
     }
     if (containsNulByte(input.tag)) {
       return { ok: false, error: "Tag filter contains an invalid character." };
+    }
+    if (input.tag.length > MAX_RAW_LIST_TAG_STRING_LENGTH) {
+      return {
+        ok: false,
+        error: `Tag filter must not exceed ${NOTE_TAG_MAX_LENGTH} characters.`,
+      };
     }
     const normalizedTag = input.tag.trim().toLowerCase();
     if (normalizedTag.length > 0) {
@@ -530,6 +553,42 @@ export function validateEmbedNoteInput(
     data: {
       expectedContentVersion: versionResult.data,
       force,
+    },
+  };
+}
+
+/**
+ * Extracts and validates URL query parameter structure (`query`, `tag`, `pinned`, `limit`),
+ * rejecting unsupported or duplicate parameters before `validateListNotesInput()`.
+ */
+export function parseNotesListSearchParams(
+  searchParams: URLSearchParams,
+): ValidationResult<ListNotesInput> {
+  for (const key of searchParams.keys()) {
+    if (!ALLOWED_LIST_NOTES_QUERY_KEY_SET.has(key)) {
+      return {
+        ok: false,
+        error: "Unsupported query parameter.",
+      };
+    }
+  }
+
+  for (const key of ALLOWED_LIST_NOTES_QUERY_KEYS) {
+    if (searchParams.getAll(key).length > 1) {
+      return {
+        ok: false,
+        error: `Duplicate "${key}" query parameter is not allowed.`,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    data: {
+      query: searchParams.get("query") ?? undefined,
+      tag: searchParams.get("tag") ?? undefined,
+      pinned: searchParams.get("pinned") ?? undefined,
+      limit: searchParams.get("limit") ?? undefined,
     },
   };
 }

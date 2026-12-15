@@ -47,6 +47,39 @@
     - `504` (`TIMEOUT`): Query embedding deadline timeout or PostgreSQL RPC `5s` statement timeout (`57014`).
     - `500` (`SEARCH_FAILED`): Unexpected database/RPC error (internal SQL details withheld).
 
+### Notes CRUD (Task 012 Stage 2D)
+
+> **Migration dependency:** Notes API routes require `supabase/migrations/20261212100000_notes_knowledge_management.sql` to be applied to the target Supabase database.
+
+All Notes routes set `dynamic = "force-dynamic"`, return `Cache-Control: no-store`, authenticate session cookies via `getAuthenticatedContext()` before reading request payloads or touching the database, and return `{ error: string, code: NoteErrorCode }` on error.
+
+- `GET /api/notes` — List authenticated user's notes ordered by `is_pinned DESC, updated_at DESC, id DESC`.
+  - **Query Parameters** (unsupported or duplicate keys return `400 INVALID_REQUEST`):
+    - `query` (`string`, optional, max 200 chars): literal case-insensitive substring search across note `title` and `content`.
+    - `tag` (`string`, optional, max 32 chars): trimmed lowercase tag containment filter.
+    - `pinned` (`"true" | "false"`, optional): filter by pin state.
+    - `limit` (`integer`, optional, `1..100`, default `50`).
+  - **Success Response (`200 OK`)**: `{ notes: NoteSummary[], limit: number, hasMore: boolean }`.
+  - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `504 TIMEOUT`, `500 NOTE_FAILED`.
+
+- `POST /api/notes` — Create a personal Markdown note (including empty drafts) and its backing `documents` row (`source_type = 'note'`) atomically via `public.create_note`.
+  - **Request Body (`application/json`, max 512 KiB, optional / empty allowed as `{}`)**: `{ title?: string, content?: string, tags?: string[], isPinned?: boolean }` (unsupported keys rejected).
+  - **Success Response (`201 Created`)**: `{ note: NoteRecord }`.
+  - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `413 PAYLOAD_TOO_LARGE`, `500 NOTE_FAILED`.
+
+- `GET /api/notes/[id]` — Fetch a single authenticated user note by UUID.
+  - **Success Response (`200 OK`)**: `{ note: NoteRecord }`.
+  - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `404 NOT_FOUND`, `500 NOTE_FAILED`.
+
+- `PATCH /api/notes/[id]` — Update note content and/or metadata (`title`, `content`, `tags`, `isPinned`, optional `expectedContentVersion`) atomically via `public.update_note`. Preserves `contentVersion` and indexing state when only metadata changes or `title`/`content` are unchanged.
+  - **Request Body (`application/json`, max 512 KiB)**: at least one of `{ title, content, tags, isPinned }`, plus optional positive integer `expectedContentVersion` (unsupported keys rejected).
+  - **Success Response (`200 OK`)**: `{ note: NoteRecord }`.
+  - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `413 PAYLOAD_TOO_LARGE`, `404 NOT_FOUND`, `409 VERSION_CONFLICT`, `500 NOTE_FAILED`.
+
+- `DELETE /api/notes/[id]` — Permanently delete an authenticated user note and its backing document/chunks atomically via `public.delete_note`.
+  - **Success Response (`200 OK`)**: `{ deletedId: string }`.
+  - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `404 NOT_FOUND`, `500 NOTE_FAILED`.
+
 ---
 
 ## Planned Endpoints (Future Phases)
