@@ -12,6 +12,7 @@ import type {
   ValidatedUpdateNoteInput,
 } from "../../types/notes";
 import { ChunkingError } from "../documents/chunk";
+import { UUID_REGEX } from "../documents/constants";
 import { GEMINI_EMBEDDING_DIMENSIONS } from "../gemini/constants";
 import { GeminiEmbeddingError } from "../gemini/validation";
 import {
@@ -69,6 +70,194 @@ export interface PublishNoteChunksRpcArgs {
   readonly p_expected_content_version: number;
   readonly p_expected_content_hash: string;
   readonly p_chunks: PublishNoteChunkPayload[];
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isValidUuidString(value: unknown): value is string {
+  return typeof value === "string" && UUID_REGEX.test(value);
+}
+
+function isValidTimestampString(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
+export function isValidEmbeddingStatus(
+  value: unknown,
+): value is EmbeddingStatus {
+  return (
+    value === "pending" ||
+    value === "processing" ||
+    value === "ready" ||
+    value === "failed"
+  );
+}
+
+function hasValidNoteCoreFields(candidate: Record<string, unknown>): boolean {
+  if (
+    !isValidUuidString(candidate.id) ||
+    !isValidUuidString(candidate.user_id) ||
+    !isValidUuidString(candidate.document_id)
+  ) {
+    return false;
+  }
+
+  if (typeof candidate.title !== "string" || candidate.title.trim().length === 0) {
+    return false;
+  }
+
+  if (typeof candidate.content !== "string") {
+    return false;
+  }
+
+  if (
+    candidate.tags !== null &&
+    (!Array.isArray(candidate.tags) ||
+      !candidate.tags.every((tag) => typeof tag === "string"))
+  ) {
+    return false;
+  }
+
+  if (typeof candidate.is_pinned !== "boolean") {
+    return false;
+  }
+
+  if (
+    typeof candidate.content_version !== "number" ||
+    !Number.isSafeInteger(candidate.content_version) ||
+    candidate.content_version < 1
+  ) {
+    return false;
+  }
+
+  if (
+    typeof candidate.content_hash !== "string" ||
+    candidate.content_hash.trim().length === 0
+  ) {
+    return false;
+  }
+
+  if (
+    !isValidTimestampString(candidate.created_at) ||
+    !isValidTimestampString(candidate.updated_at)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function hasValidNoteDocumentFields(
+  candidate: unknown,
+  options?: { readonly requireNoteSourceType?: boolean },
+): candidate is NoteDocumentRelationRow {
+  if (!isPlainRecord(candidate)) {
+    return false;
+  }
+
+  if (options?.requireNoteSourceType) {
+    if (candidate.source_type !== "note") {
+      return false;
+    }
+  } else if (
+    candidate.source_type !== undefined &&
+    candidate.source_type !== null &&
+    candidate.source_type !== "note"
+  ) {
+    return false;
+  }
+
+  if (!isValidEmbeddingStatus(candidate.embedding_status)) {
+    return false;
+  }
+
+  if (
+    candidate.embedding_error !== null &&
+    typeof candidate.embedding_error !== "string"
+  ) {
+    return false;
+  }
+
+  if (
+    candidate.chunk_count !== null &&
+    (typeof candidate.chunk_count !== "number" ||
+      !Number.isSafeInteger(candidate.chunk_count) ||
+      candidate.chunk_count < 0)
+  ) {
+    return false;
+  }
+
+  if (
+    candidate.embedded_at !== null &&
+    !isValidTimestampString(candidate.embedded_at)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Validates and unwraps a single note RPC row returned from Postgres RPCs
+ * (`create_note`, `update_note`, etc.). Accepts either a single-element array or
+ * a direct object, and rejects empty arrays, multi-row arrays, or malformed fields.
+ */
+export function parseNoteRpcRow(data: unknown): NoteRpcRow | null {
+  let candidate: unknown = data;
+  if (Array.isArray(data)) {
+    if (data.length !== 1) {
+      return null;
+    }
+    candidate = data[0];
+  }
+
+  if (!isPlainRecord(candidate)) {
+    return null;
+  }
+
+  if (
+    !hasValidNoteCoreFields(candidate) ||
+    !hasValidNoteDocumentFields(candidate, { requireNoteSourceType: false })
+  ) {
+    return null;
+  }
+
+  return candidate as unknown as NoteRpcRow;
+}
+
+/**
+ * Validates a note row joined with `documents!inner(...)` from PostgREST.
+ * Enforces `source_type === "note"`, exact 1-row relation shape (object or 1-item array),
+ * and all core + document indexing fields prior to mapping.
+ */
+export function parseNoteJoinedRow(data: unknown): NoteJoinedRow | null {
+  if (!isPlainRecord(data)) {
+    return null;
+  }
+
+  if (!hasValidNoteCoreFields(data)) {
+    return null;
+  }
+
+  let docCandidate: unknown = data.documents;
+  if (Array.isArray(docCandidate)) {
+    if (docCandidate.length !== 1) {
+      return null;
+    }
+    docCandidate = docCandidate[0];
+  }
+
+  if (!hasValidNoteDocumentFields(docCandidate, { requireNoteSourceType: true })) {
+    return null;
+  }
+
+  return data as unknown as NoteJoinedRow;
 }
 
 function unwrapSingleRelation<T>(

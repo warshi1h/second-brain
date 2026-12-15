@@ -38,6 +38,7 @@ import {
   partitionNoteChunksIntoBatches,
 } from "../rpc";
 import {
+  buildNotesSearchOrFilter,
   deriveNoteIndexingState,
   escapePostgrestIlikePattern,
   utf8ByteLength,
@@ -46,6 +47,7 @@ import {
   validateListNotesInput,
   validateNoteContent,
   validateNoteEmbeddingBatchSize,
+  validateNoteId,
   validateNoteTags,
   validateNoteTitle,
   validateUpdateNoteInput,
@@ -246,8 +248,12 @@ test("create, update, list, embed, and state validators enforce concurrency and 
   assert.equal(validateListNotesInput({ query: "bad\u0000" }).ok, false);
 
   assert.equal(
-    escapePostgrestIlikePattern("100%_test,(a.b)\\"),
-    "100\\%\\_test\\,\\(a\\.b\\)\\\\",
+    escapePostgrestIlikePattern('100%_*test,(a.b): "q"\\'),
+    '100\\%\\_\\*test\\,\\(a\\.b\\)\\: \\"q\\"\\\\',
+  );
+  assert.equal(
+    buildNotesSearchOrFilter('a*b,title.ilike.%hack%'),
+    'title.ilike."%a\\*b\\,title\\.ilike\\.\\%hack\\%%",content.ilike."%a\\*b\\,title\\.ilike\\.\\%hack\\%%"',
   );
 
   assert.deepEqual(
@@ -274,6 +280,12 @@ test("create, update, list, embed, and state validators enforce concurrency and 
   assert.equal(validateNoteEmbeddingBatchSize(Number.NaN).ok, false);
   assert.equal(validateNoteEmbeddingBatchSize(Number.POSITIVE_INFINITY).ok, false);
   assert.equal(validateNoteEmbeddingBatchSize("15").ok, false);
+
+  assert.deepEqual(
+    validateNoteId("  22222222-2222-4222-8222-222222222222  "),
+    { ok: true, data: "22222222-2222-4222-8222-222222222222" },
+  );
+  assert.equal(validateNoteId("bad-id").ok, false);
 
   assert.equal(deriveNoteIndexingState("   \n\t ", "pending"), "empty");
   assert.equal(deriveNoteIndexingState("# Real note", "ready"), "ready");

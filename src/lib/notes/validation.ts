@@ -10,6 +10,7 @@ import type {
   ValidatedListNotesParams,
   ValidatedUpdateNoteInput,
 } from "../../types/notes";
+import { UUID_REGEX } from "../documents/constants";
 import type { ValidationResult } from "../documents/validation";
 import {
   NOTE_CONTENT_MAX_BYTES,
@@ -49,10 +50,33 @@ export function utf8ByteLength(value: string): number {
 }
 
 /**
- * Escapes `ILIKE` wildcards and PostgREST `.or()` filter syntax characters.
+ * Escapes `ILIKE` wildcards (`%`, `_`, `\`) as well as PostgREST `.or()`
+ * syntax and wildcard tokens (`*`, `(`, `)`, `,`, `.`, `:`, `"`).
  */
 export function escapePostgrestIlikePattern(raw: string): string {
-  return raw.replace(/[\\%_(),.]/g, (ch) => `\\${ch}`);
+  return raw.replace(/[\\%_*(),.:"]/g, (ch) => `\\${ch}`);
+}
+
+/**
+ * Builds a quoted PostgREST `.or()` filter across note `title` and `content`
+ * so user input cannot alter filter logic.
+ */
+export function buildNotesSearchOrFilter(rawQuery: string): string {
+  const escaped = escapePostgrestIlikePattern(rawQuery);
+  return `title.ilike."%${escaped}%",content.ilike."%${escaped}%"`;
+}
+
+export function validateNoteId(rawId: unknown): ValidationResult<string> {
+  if (typeof rawId !== "string") {
+    return { ok: false, error: "Invalid note identifier." };
+  }
+
+  const trimmed = rawId.trim();
+  if (!UUID_REGEX.test(trimmed)) {
+    return { ok: false, error: "Invalid note identifier." };
+  }
+
+  return { ok: true, data: trimmed.toLowerCase() };
 }
 
 export function deriveNoteIndexingState(
@@ -214,9 +238,17 @@ export function validateExpectedContentVersion(
   return { ok: true, data: rawVersion };
 }
 
+function isPlainInputObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function validateCreateNoteInput(
   input: CreateNoteInput,
 ): ValidationResult<ValidatedCreateNoteInput> {
+  if (!isPlainInputObject(input)) {
+    return { ok: false, error: "Note payload must be a JSON object." };
+  }
+
   const titleResult = validateNoteTitle(input.title, {
     allowDefaultOnNullish: true,
   });
@@ -260,6 +292,10 @@ export function validateCreateNoteInput(
 export function validateUpdateNoteInput(
   input: UpdateNoteInput,
 ): ValidationResult<ValidatedUpdateNoteInput> {
+  if (!isPlainInputObject(input)) {
+    return { ok: false, error: "Note update payload must be a JSON object." };
+  }
+
   const hasTitle = input.title !== undefined;
   const hasContent = input.content !== undefined;
   const hasTags = input.tags !== undefined;
@@ -335,6 +371,10 @@ export function validateUpdateNoteInput(
 export function validateListNotesInput(
   input: ListNotesInput,
 ): ValidationResult<ValidatedListNotesParams> {
+  if (!isPlainInputObject(input)) {
+    return { ok: false, error: "Note query options must be an object." };
+  }
+
   let query: string | null = null;
   if (input.query !== undefined && input.query !== null) {
     if (typeof input.query !== "string") {
@@ -466,6 +506,10 @@ export function validateNoteEmbeddingBatchSize(
 export function validateEmbedNoteInput(
   input: EmbedNoteInput,
 ): ValidationResult<ValidatedEmbedNoteInput> {
+  if (!isPlainInputObject(input)) {
+    return { ok: false, error: "Note embed options must be a JSON object." };
+  }
+
   const versionResult = validateExpectedContentVersion(
     input.expectedContentVersion,
   );
