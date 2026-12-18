@@ -287,3 +287,7 @@ Migrations under [`supabase/migrations/`](./supabase/migrations):
 3. Run `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build`, and all `jiti` unit test suites locally before committing changes or pushing migrations.
 
 <!-- Project maintenance: 17 December 2026 -->
+
+## Project Status
+
+Active development: Task 012 — Notes & Knowledge Management.
