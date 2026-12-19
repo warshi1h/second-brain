@@ -4,14 +4,18 @@ import { RecentDocuments } from "@/features/dashboard/components/recent-document
 import { StatCard } from "@/features/dashboard/components/stat-card";
 import { getUserConversationCount } from "@/services/ai/conversations";
 import { getUserDashboardDocumentSummary } from "@/services/documents/queries";
+import { getUserNoteCount } from "@/services/notes/queries";
 import type { DashboardStat } from "@/types/dashboard";
 
 export default async function DashboardOverviewPage() {
-  const [{ documentCount, recentDocuments }, conversationCount] =
+  const [{ documentCount, recentDocuments }, noteCountResult, conversationCount] =
     await Promise.all([
       getUserDashboardDocumentSummary(),
+      getUserNoteCount(),
       getUserConversationCount(),
     ]);
+
+  const noteCount = noteCountResult.ok ? noteCountResult.data : 0;
 
   const stats: readonly DashboardStat[] = [
     {
@@ -24,6 +28,17 @@ export default async function DashboardOverviewPage() {
           ? "1 PDF stored in your private library."
           : `${documentCount} PDFs stored in your private library.`,
       icon: "document",
+    },
+    {
+      id: "notes",
+      label: "Notes",
+      value: noteCount,
+      statusLabel: "Markdown notes",
+      description:
+        noteCount === 1
+          ? "1 personal Markdown note saved."
+          : `${noteCount} personal Markdown notes saved.`,
+      icon: "notes",
     },
     {
       id: "conversations",
@@ -55,11 +70,11 @@ export default async function DashboardOverviewPage() {
             Workspace Summary
           </h2>
           <span className="text-xs text-zinc-500">
-            Live documents · Live chat history
+            Live documents · Live notes · Live chat history
           </span>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {stats.map((stat) => (
             <StatCard key={stat.id} stat={stat} />
           ))}

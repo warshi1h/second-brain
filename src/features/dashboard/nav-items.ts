@@ -12,6 +12,11 @@ export const DASHBOARD_NAV_ITEMS: readonly NavItem[] = [
     icon: "library",
   },
   {
+    label: "Notes",
+    href: "/dashboard/notes",
+    icon: "notes",
+  },
+  {
     label: "AI Assistant",
     href: "/dashboard/chat",
     icon: "chat",
