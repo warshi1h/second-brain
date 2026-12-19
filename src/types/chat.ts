@@ -1,3 +1,5 @@
+import type { SearchSourceType } from "./search";
+
 export type ChatRole = "user" | "assistant";
 
 export type ChatErrorCode =
@@ -16,6 +18,8 @@ export interface ChatCitation {
   readonly documentId: string;
   readonly documentTitle: string;
   readonly fileName: string;
+  readonly sourceType: SearchSourceType;
+  readonly noteId: string | null;
   readonly chunkIndex: number;
   readonly pageNumber: number | null;
   readonly content: string;

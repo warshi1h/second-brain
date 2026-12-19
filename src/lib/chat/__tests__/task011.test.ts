@@ -325,11 +325,39 @@ test("persistence mappers preserve metadata, handle array relations, and dedupli
     documentId: "doc-1",
     documentTitle: "OS Book",
     fileName: "os.pdf",
+    sourceType: "pdf",
+    noteId: null,
     chunkIndex: 2,
     pageNumber: 4,
     content: "Scheduler runs ready queue.",
     similarity: 0.89,
   });
+
+  const mappedNoteSource = mapMessageSourceJoinedRow(
+    {
+      id: "src-note-1",
+      message_id: "msg-1",
+      document_id: "doc-note-1",
+      chunk_id: "chunk-note-1",
+      page_number: null,
+      chunk_index: 1,
+      similarity_score: 0.85,
+      documents: {
+        title: "Raft Study Note",
+        file_name: "note.md",
+        source_type: "note",
+        note_id: "55555555-5555-4555-8555-555555555555",
+      },
+      document_chunks: { content: "Term numbers increase monotonically." },
+    },
+    2,
+  );
+  assert.equal(mappedNoteSource?.sourceType, "note");
+  assert.equal(
+    mappedNoteSource?.noteId,
+    "55555555-5555-4555-8555-555555555555",
+  );
+  assert.equal(mappedNoteSource?.pageNumber, null);
 
   const mappedArray = mapMessageSourceJoinedRow(
     {
@@ -806,4 +834,202 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
   assert.ok(!serialized.includes("BSGS"));
   assert.ok(!serialized.includes("0.12"));
   assert.ok(!serialized.includes("Bearer"));
+});
+
+test("RAG prompt, citations, and ChatMessageList distinguish PDF and Note sources cleanly", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const React = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const ts = await import("typescript");
+
+  const tsxCache = new Map<string, unknown>();
+  const loadWorkspaceTsModule = <T,>(absPath: string): T => {
+    if (tsxCache.has(absPath)) {
+      return tsxCache.get(absPath) as T;
+    }
+
+    const source = fs.default.readFileSync(absPath, "utf8");
+    const { outputText } = ts.default.transpileModule(source, {
+      fileName: absPath,
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+        jsx: ts.JsxEmit.ReactJSX,
+        esModuleInterop: true,
+      },
+    });
+
+    const mod = { exports: {} as Record<string, unknown> };
+    tsxCache.set(absPath, mod.exports);
+
+    const localRequire = (specifier: string): unknown => {
+      if (specifier === "next/link") {
+        return {
+          __esModule: true,
+          default: ({
+            href,
+            children,
+            ...rest
+          }: {
+            href?: string;
+            children?: import("react").ReactNode;
+          }) => React.default.createElement("a", { href, ...rest }, children),
+        };
+      }
+
+      if (specifier.startsWith("@/")) {
+        const base = path.default.resolve(
+          process.cwd(),
+          "src",
+          specifier.slice(2),
+        );
+        for (const candidate of [base, `${base}.tsx`, `${base}.ts`]) {
+          if (
+            fs.default.existsSync(candidate) &&
+            fs.default.statSync(candidate).isFile()
+          ) {
+            return loadWorkspaceTsModule(candidate);
+          }
+        }
+      }
+
+      if (specifier.startsWith(".")) {
+        const base = path.default.resolve(path.default.dirname(absPath), specifier);
+        for (const candidate of [base, `${base}.tsx`, `${base}.ts`]) {
+          if (
+            fs.default.existsSync(candidate) &&
+            fs.default.statSync(candidate).isFile()
+          ) {
+            return loadWorkspaceTsModule(candidate);
+          }
+        }
+      }
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      return require(specifier);
+    };
+
+    const factory = new Function(
+      "exports",
+      "require",
+      "module",
+      "__filename",
+      "__dirname",
+      outputText,
+    );
+    factory(
+      mod.exports,
+      localRequire,
+      mod,
+      absPath,
+      path.default.dirname(absPath),
+    );
+    tsxCache.set(absPath, mod.exports);
+    return mod.exports as T;
+  };
+
+  const pdfMatch = makeMatch({
+    chunkId: "11111111-1111-4111-8111-111111111111",
+    documentTitle: "OS Paper",
+    fileName: "os-paper.pdf",
+    sourceType: "pdf",
+    noteId: null,
+    pageNumber: 7,
+    chunkIndex: 2,
+    similarity: 0.9,
+  });
+  const noteMatch = makeMatch({
+    chunkId: "22222222-2222-4222-8222-222222222222",
+    documentId: "33333333-3333-4333-8333-333333333333",
+    documentTitle: "Virtual Memory Summary",
+    fileName: "note.md",
+    sourceType: "note",
+    noteId: "44444444-4444-4444-8444-444444444444",
+    pageNumber: null,
+    chunkIndex: 0,
+    content: "TLB caches recent virtual-to-physical translations.",
+    similarity: 0.87,
+  });
+
+  const citations = toChatCitations([pdfMatch, noteMatch]);
+  assert.equal(citations[0]?.sourceType, "pdf");
+  assert.equal(citations[1]?.sourceType, "note");
+  assert.equal(
+    citations[1]?.noteId,
+    "44444444-4444-4444-8444-444444444444",
+  );
+
+  const prompt = buildGroundedRagPrompt({
+    question: "How does virtual memory translate addresses?",
+    citations,
+  });
+  assert.match(prompt, /Type: PDF \| Title: OS Paper \| File: os-paper\.pdf \| Page 7/);
+  assert.match(
+    prompt,
+    /Type: Note \| Title: Virtual Memory Summary \| Note ID: 44444444-4444-4444-8444-444444444444 \| Chunk 0/,
+  );
+  assert.equal(prompt.includes("note.md"), false);
+
+  const { ChatMessageList } = loadWorkspaceTsModule<
+    typeof import("../../../features/chat/components/chat-message-list")
+  >(
+    path.default.resolve(
+      process.cwd(),
+      "src/features/chat/components/chat-message-list.tsx",
+    ),
+  );
+  const html = renderToStaticMarkup(
+    React.default.createElement(ChatMessageList, {
+      messages: [
+        {
+          id: "msg-1",
+          conversationId: "conv-1",
+          role: "assistant",
+          content: "Grounded answer citing [Source 1] and [Source 2].",
+          createdAt: "2026-12-19T10:00:00Z",
+          sources: [
+            ...citations,
+            {
+              citationNumber: 3,
+              chunkId: "66666666-6666-4666-8666-666666666666",
+              documentId: "77777777-7777-4777-8777-777777777777",
+              documentTitle: "Removed Note",
+              fileName: "note.md",
+              sourceType: "note",
+              noteId: null,
+              chunkIndex: 0,
+              pageNumber: null,
+              content: "Orphan excerpt.",
+              similarity: 0.65,
+            },
+          ],
+        },
+        {
+          id: "msg-deleted",
+          conversationId: "conv-1",
+          role: "assistant",
+          content: "Earlier answer referencing [Source 1].",
+          createdAt: "2026-12-19T10:05:00Z",
+          sources: [],
+        },
+      ],
+      isLoadingThread: false,
+      threadError: null,
+      isSending: false,
+      pendingQuestion: null,
+      indexedDocumentCount: 2,
+      onSelectStarterPrompt: () => undefined,
+      onRetryLoadThread: () => undefined,
+    }),
+  );
+
+  assert.match(html, /Open PDF \(p\. 7\)/);
+  assert.match(
+    html,
+    /\/dashboard\/notes\?note=44444444-4444-4444-8444-444444444444/,
+  );
+  assert.match(html, /Open note/);
+  assert.match(html, /Note unavailable/);
+  assert.match(html, /referenced document or note may have been deleted/i);
 });

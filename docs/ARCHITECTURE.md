@@ -17,14 +17,27 @@ Second Brain follows a feature-based, full-stack Next.js App Router architecture
     ├── proxy.ts            # Next.js 16 request proxy for session refresh & route gating
     ├── app/                # App Router pages, layouts, route handlers, and routing
     ├── components/
-    │   └── ui/             # Reusable cross-feature UI primitives (icons, empty states)
+    │   └── ui/             # Reusable cross-feature UI primitives (icons, empty states, MarkdownRenderer)
     ├── features/           # Feature-scoped frontend components, config, hooks, & feature types
     │   ├── auth/
-    │   └── dashboard/
+    │   ├── chat/
+    │   ├── dashboard/
+    │   ├── library/
+    │   └── notes/
     ├── services/           # Server-side business logic & orchestration ("use server" actions, domain services)
-    │   └── auth/
-    ├── lib/                # Infrastructure, Supabase clients, future Gemini integration, & pure utilities
+    │   ├── ai/
     │   ├── auth/
+    │   ├── documents/
+    │   ├── notes/
+    │   └── search/
+    ├── lib/                # Infrastructure, Supabase/Gemini clients, validation, chunkers, & tests
+    │   ├── auth/
+    │   ├── chat/
+    │   ├── documents/
+    │   ├── gemini/
+    │   ├── notes/
+    │   ├── pdf/
+    │   ├── search/
     │   └── supabase/
     └── types/              # Shared cross-feature TypeScript types
 ```
@@ -67,4 +80,4 @@ Second Brain follows a feature-based, full-stack Next.js App Router architecture
   - Browser client (`client.ts`) and cookie-aware server client (`server.ts`) built with `@supabase/ssr` using `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
   - Next.js 16 `src/proxy.ts` invokes `updateSession()` (`supabase.auth.getClaims()`) to refresh auth session cookies and enforce route redirects cleanly.
   - Database access relies on user-scoped Row-Level Security (RLS) policies, explicit least-privilege table `GRANT`s, and composite foreign-key constraints rather than privileged service-role keys.
-- **Gemini API (`src/lib/gemini/` & `src/services/ai/`, planned)**: Server-side only orchestration for text generation, summarization, and 768-dimensional embedding generation.
+- **Gemini API (`src/lib/gemini/`, `src/services/ai/`, `src/services/documents/`, `src/services/notes/`, `src/services/search/`)**: Server-side only orchestration for 768-dimensional `gemini-embedding-2` generation (PDFs, Markdown Notes, and search queries) and grounded `gemini-3.8-flash` RAG responses (overridable via `GEMINI_CHAT_MODEL`).

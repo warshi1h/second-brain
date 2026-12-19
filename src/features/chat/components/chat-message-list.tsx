@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   DocumentIcon,
   ExternalLinkIcon,
+  NotesIcon,
   SparklesIcon,
 } from "@/components/ui/icons";
-import { MarkdownRenderer } from "@/features/chat/components/markdown-renderer";
+import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import {
   buildCitationPreview,
   formatChatApiError,
@@ -29,9 +30,9 @@ interface ChatMessageListProps {
 }
 
 const STARTER_PROMPTS = [
-  "Summarize the main concepts covered across my uploaded PDFs.",
-  "What key definitions or formulas appear in my documents?",
-  "Compare the core arguments discussed in my recent papers.",
+  "Summarize the main concepts covered across my PDFs and notes.",
+  "What key definitions or formulas appear in my library?",
+  "Compare ideas from my personal notes with my saved PDFs.",
 ] as const;
 
 const MESSAGE_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
@@ -200,25 +201,33 @@ export function ChatMessageList({
               <SparklesIcon className="h-5 w-5" />
             </span>
             <h3 className="mt-3 text-sm font-semibold text-zinc-100">
-              Ask questions grounded in your PDFs
+              Ask questions grounded in your PDFs &amp; notes
             </h3>
             <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-400 sm:text-sm">
-              Answers are synthesized strictly from retrieved chunks in your
-              indexed library, with page-level citations back to each PDF.
+              Answers are synthesized strictly from retrieved passages across
+              your indexed PDFs and personal notes, with source-level citations.
             </p>
 
             {indexedDocumentCount === 0 ? (
               <div className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
                 <p>
-                  You do not have any indexed PDFs yet. Upload, extract text,
-                  and generate embeddings in My Library before asking questions.
+                  You do not have any indexed sources yet. Index a PDF in My
+                  Library or save non-empty Notes before asking questions.
                 </p>
-                <Link
-                  href="/dashboard/library"
-                  className="mt-2 inline-block font-medium text-amber-300 underline underline-offset-2 hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                >
-                  Go to My Library →
-                </Link>
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-4">
+                  <Link
+                    href="/dashboard/library"
+                    className="inline-block font-medium text-amber-300 underline underline-offset-2 hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  >
+                    Go to My Library →
+                  </Link>
+                  <Link
+                    href="/dashboard/notes"
+                    className="inline-block font-medium text-amber-300 underline underline-offset-2 hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  >
+                    Go to Notes →
+                  </Link>
+                </div>
               </div>
             ) : (
               <div className="mt-5 grid w-full max-w-xl gap-2 text-left">
@@ -310,7 +319,8 @@ export function ChatMessageList({
                     {missingHistoricalSources ? (
                       <p className="mt-3 rounded-md border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-[11px] text-zinc-400">
                         Cited source excerpts are no longer available because
-                        the referenced PDF may have been deleted or re-indexed.
+                        the referenced document or note may have been deleted or
+                        re-indexed.
                       </p>
                     ) : null}
 
@@ -338,6 +348,8 @@ export function ChatMessageList({
                               const { preview, isTruncated } =
                                 buildCitationPreview(citation.content);
                               const isOpening = openingSourceKey === sourceKey;
+                              const isNoteCitation =
+                                citation.sourceType === "note";
 
                               return (
                                 <li
@@ -350,8 +362,21 @@ export function ChatMessageList({
                                         <span className="inline-flex items-center rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
                                           Source {citation.citationNumber}
                                         </span>
+                                        <span
+                                          className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                            isNoteCitation
+                                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                                              : "border-zinc-700 bg-zinc-800/80 text-zinc-300"
+                                          }`}
+                                        >
+                                          {isNoteCitation ? "Note" : "PDF"}
+                                        </span>
                                         <span className="inline-flex items-center gap-1 truncate text-xs font-medium text-zinc-100">
-                                          <DocumentIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                                          {isNoteCitation ? (
+                                            <NotesIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                          ) : (
+                                            <DocumentIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                                          )}
                                           <span className="truncate">
                                             {citation.documentTitle}
                                           </span>
@@ -367,10 +392,15 @@ export function ChatMessageList({
                                       </div>
 
                                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-400">
-                                        <span className="truncate">
-                                          {citation.fileName}
-                                        </span>
-                                        {citation.pageNumber !== null ? (
+                                        {isNoteCitation ? (
+                                          <span>Personal note</span>
+                                        ) : (
+                                          <span className="truncate">
+                                            {citation.fileName}
+                                          </span>
+                                        )}
+                                        {!isNoteCitation &&
+                                        citation.pageNumber !== null ? (
                                           <>
                                             <span aria-hidden="true">·</span>
                                             <span className="text-zinc-300">
@@ -383,31 +413,48 @@ export function ChatMessageList({
                                       </div>
                                     </div>
 
-                                    <button
-                                      type="button"
-                                      disabled={isOpening}
-                                      onClick={() =>
-                                        handleOpenCitationPdf(
-                                          citation,
-                                          sourceKey,
-                                        )
-                                      }
-                                      aria-label={
-                                        citation.pageNumber !== null
-                                          ? `Open ${citation.documentTitle} at page ${citation.pageNumber}`
-                                          : `Open ${citation.documentTitle}`
-                                      }
-                                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                                    >
-                                      <ExternalLinkIcon className="h-3 w-3" />
-                                      <span>
-                                        {isOpening
-                                          ? "Opening..."
-                                          : citation.pageNumber !== null
-                                            ? `Open PDF (p. ${citation.pageNumber})`
-                                            : "Open PDF"}
-                                      </span>
-                                    </button>
+                                    {isNoteCitation ? (
+                                      citation.noteId ? (
+                                        <Link
+                                          href={`/dashboard/notes?note=${encodeURIComponent(citation.noteId)}`}
+                                          aria-label={`Open note ${citation.documentTitle}`}
+                                          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 transition-colors hover:border-emerald-400/50 hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                        >
+                                          <NotesIcon className="h-3 w-3" />
+                                          <span>Open note</span>
+                                        </Link>
+                                      ) : (
+                                        <span className="inline-flex shrink-0 items-center rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-500">
+                                          Note unavailable
+                                        </span>
+                                      )
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={isOpening}
+                                        onClick={() =>
+                                          handleOpenCitationPdf(
+                                            citation,
+                                            sourceKey,
+                                          )
+                                        }
+                                        aria-label={
+                                          citation.pageNumber !== null
+                                            ? `Open ${citation.documentTitle} at page ${citation.pageNumber}`
+                                            : `Open ${citation.documentTitle}`
+                                        }
+                                        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300 transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                                      >
+                                        <ExternalLinkIcon className="h-3 w-3" />
+                                        <span>
+                                          {isOpening
+                                            ? "Opening..."
+                                            : citation.pageNumber !== null
+                                              ? `Open PDF (p. ${citation.pageNumber})`
+                                              : "Open PDF"}
+                                        </span>
+                                      </button>
+                                    )}
                                   </div>
 
                                   <p className="mt-2 whitespace-pre-line break-words text-xs leading-relaxed text-zinc-400">

@@ -4,7 +4,7 @@ import type {
   ChatRole,
   ConversationSummary,
 } from "../../types/chat";
-import type { SearchErrorCode } from "../../types/search";
+import type { SearchErrorCode, SearchSourceType } from "../../types/search";
 import { GeminiEmbeddingError } from "../gemini/validation";
 
 export interface ConversationRow {
@@ -25,6 +25,8 @@ export interface MessageRow {
 interface JoinedDocumentRelation {
   readonly title: string;
   readonly file_name: string;
+  readonly source_type?: string | null;
+  readonly note_id?: string | null;
 }
 
 interface JoinedChunkRelation {
@@ -111,6 +113,15 @@ export function mapMessageSourceJoinedRow(
       ? Math.max(-1, Math.min(1, row.similarity_score))
       : null;
 
+  const sourceType: SearchSourceType =
+    docRelation.source_type === "note" ? "note" : "pdf";
+  const noteId =
+    sourceType === "note" &&
+    typeof docRelation.note_id === "string" &&
+    docRelation.note_id.trim().length > 0
+      ? docRelation.note_id.trim()
+      : null;
+
   return {
     citationNumber,
     sourceId: row.id,
@@ -118,6 +129,8 @@ export function mapMessageSourceJoinedRow(
     documentId: row.document_id,
     documentTitle: docRelation.title,
     fileName: docRelation.file_name,
+    sourceType,
+    noteId,
     chunkIndex: row.chunk_index,
     pageNumber: row.page_number ?? null,
     content: chunkRelation.content,

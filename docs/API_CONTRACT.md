@@ -36,9 +36,10 @@
     - `query` (`string`, required): NUL-stripped and whitespace-normalized; `2..500` characters.
     - `matchThreshold` (`number | string`, optional, default `0.45`): finite cosine similarity threshold in `[0.0, 1.0]`.
     - `matchCount` (`number | string`, optional, default `8`): integer result limit in `[1, 25]`.
+    - `sourceTypes` (`("pdf" | "note")[]`, optional): filter by source type (`["pdf"]`, `["note"]`, or omitted/`[]` for both).
   - **Execution**: Generates a server-side 768-dimensional L2-normalized query vector using `gemini-embedding-2` with prompt prefix `task: search result | query: ${query}` (`GEMINI_API_KEY` remains server-only) and queries `public.match_document_chunks` via Supabase RPC.
   - **Success Response (`200 OK`)**:
-    - `{ query, matchThreshold, matchCount, totalMatches, matches }`, where each item in `matches` contains `{ chunkId, documentId, documentTitle, fileName, chunkIndex, pageNumber, content, tokenCount, similarity }`.
+    - `{ query, matchThreshold, matchCount, sourceTypes, totalMatches, matches }`, where each item in `matches` contains `{ chunkId, documentId, documentTitle, fileName, sourceType, noteId, chunkIndex, pageNumber, content, tokenCount, similarity }`.
   - **Error Responses (`{ error: string, code: SearchErrorCode }`)**:
     - `401` (`UNAUTHORIZED`): Missing/invalid user session or SQLSTATE `42501`.
     - `400` (`INVALID_REQUEST`): Empty, malformed, or non-object JSON payload; invalid `query`, `matchThreshold`, or `matchCount`; token limit exceeded; or SQLSTATE `22023`.
@@ -80,8 +81,24 @@ All Notes routes set `dynamic = "force-dynamic"`, return `Cache-Control: no-stor
   - **Success Response (`200 OK`)**: `{ deletedId: string }`.
   - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `404 NOT_FOUND`, `500 NOTE_FAILED`.
 
+- `POST /api/notes/[id]/embed` — Generate and atomically publish 768-dimensional `gemini-embedding-2` vectors for an authenticated user note (`runtime = "nodejs"`, `maxDuration = 60`).
+  - **Request Body (`application/json`, max 512 KiB, optional / empty allowed as `{}`)**: `{ expectedContentVersion?: number, force?: boolean }` (unsupported keys rejected).
+  - **Execution**: Rejects empty/whitespace-only drafts (`422 EMPTY_NOTE`), verifies `expectedContentVersion`, chunks Markdown via `chunkNoteContent()`, acquires a claim token via `public.claim_note_embedding` (short-circuiting idempotently if `already_ready = true`), embeds batches via `gemini-embedding-2`, and publishes atomically via `public.publish_note_chunks` fenced by `(attempt_id, content_version, content_hash)` (calling `fail_note_embedding` best-effort on generation failure).
+  - **Success Response (`200 OK`)**: `{ note: NoteRecord, embedding: { done: true, attemptId, processedChunks, totalChunks, model, dimensions } }`.
+  - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` / `EMBEDDING_IN_PROGRESS`, `413 PAYLOAD_TOO_LARGE`, `422 EMPTY_NOTE` / `TOKEN_LIMIT_EXCEEDED`, `429 RATE_LIMITED`, `502`/`503 EMBEDDING_UNAVAILABLE`, `504 TIMEOUT`, `500 NOTE_FAILED`.
+
+### Grounded RAG Chat & Conversations (Task 011 & Task 012 Stage 2F)
+- `POST /api/ai/ask` — Authenticated grounded RAG Q&A across indexed PDFs and Notes (`runtime = "nodejs"`, `maxDuration = 60`, `Cache-Control: no-store`).
+  - **Request Body (`application/json`)**: `{ question, conversationId?, matchThreshold?, matchCount? }`.
+  - **Execution**: Retrieves ranked PDF and Note chunks via `searchUserDocuments()`, returns a deterministic insufficient-evidence fallback on zero matches (skipping Gemini generation), or synthesizes a grounded Markdown response via `gemini-3.8-flash` (overridable via `GEMINI_CHAT_MODEL`) before persisting `conversations`, `messages`, and `message_sources`.
+  - **Success Response (`200 OK`)**: `{ conversation, userMessage, assistantMessage, groundedMatchCount }`, where each citation in `sources` includes `sourceType` (`"pdf" | "note"`) and `noteId` alongside `documentId`, `documentTitle`, `chunkIndex`, `pageNumber`, `content`, and `similarity`.
+- `GET /api/ai/conversations` — List authenticated user conversations ordered by `updated_at DESC`.
+- `GET /api/ai/conversations/[id]` — Fetch conversation thread messages and source-aware (`PDF` / `Note`) citations.
+- `PATCH /api/ai/conversations/[id]` — Rename a user-owned conversation (`{ title }`).
+- `DELETE /api/ai/conversations/[id]` — Delete a user-owned conversation and cascade-remove its messages/sources.
+
 ---
 
 ## Planned Endpoints (Future Phases)
 
-- `POST /api/ai/ask` — Grounded Q&A with source citations (`conversations`, `messages`, `message_sources`), optionally extending retrieval with hybrid keyword + vector search.
+- Hybrid keyword (`tsvector`) + vector search extensions across PDFs and Notes.

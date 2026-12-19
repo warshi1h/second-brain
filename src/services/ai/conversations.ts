@@ -178,7 +178,7 @@ export async function getConversationWithMessages(
     const { data: sourceData, error: sourceError } = await context.supabase
       .from("message_sources")
       .select(
-        "id, message_id, document_id, chunk_id, page_number, chunk_index, similarity_score, documents(title, file_name), document_chunks(content)",
+        "id, message_id, document_id, chunk_id, page_number, chunk_index, similarity_score, documents(title, file_name, source_type, note_id), document_chunks(content)",
       )
       .eq("user_id", context.user.id)
       .in("message_id", messageIds)

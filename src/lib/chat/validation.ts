@@ -240,6 +240,8 @@ export function toChatCitations(
     documentId: match.documentId,
     documentTitle: match.documentTitle,
     fileName: match.fileName,
+    sourceType: match.sourceType,
+    noteId: match.noteId,
     chunkIndex: match.chunkIndex,
     pageNumber: match.pageNumber,
     content: match.content,
@@ -285,16 +287,23 @@ export function buildGroundedRagPrompt(params: {
   }
 
   const sourceBlocks = params.citations.map((citation) => {
-    const pageLabel =
-      citation.pageNumber !== null ? `Page ${citation.pageNumber}` : "Page N/A";
     const similarityLabel =
       citation.similarity !== null
         ? ` | Similarity: ${Math.round(citation.similarity * 100)}%`
         : "";
 
+    const metadataLine =
+      citation.sourceType === "note"
+        ? `Type: Note | Title: ${citation.documentTitle} | Note ID: ${citation.noteId ?? citation.documentId} | Chunk ${citation.chunkIndex}${similarityLabel}`
+        : `Type: PDF | Title: ${citation.documentTitle} | File: ${citation.fileName} | ${
+            citation.pageNumber !== null
+              ? `Page ${citation.pageNumber}`
+              : "Page N/A"
+          } | Chunk ${citation.chunkIndex}${similarityLabel}`;
+
     return [
       `[Source ${citation.citationNumber}]`,
-      `Title: ${citation.documentTitle} | File: ${citation.fileName} | ${pageLabel} | Chunk ${citation.chunkIndex}${similarityLabel}`,
+      metadataLine,
       "--- EXCERPT START ---",
       citation.content,
       "--- EXCERPT END ---",
