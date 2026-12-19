@@ -10,6 +10,7 @@ interface SearchRequestBody {
   readonly query?: unknown;
   readonly matchThreshold?: unknown;
   readonly matchCount?: unknown;
+  readonly sourceTypes?: unknown;
 }
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
@@ -57,6 +58,7 @@ export async function POST(request: NextRequest) {
       query: body.query,
       matchThreshold: body.matchThreshold,
       matchCount: body.matchCount,
+      sourceTypes: body.sourceTypes,
     },
     { context },
   );

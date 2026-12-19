@@ -437,3 +437,155 @@ test("buildPdfPageUrl appends #page fragment cleanly when page number is valid",
   assert.equal(buildPdfPageUrl(signed, 2.5), signed);
   assert.equal(buildPdfPageUrl("/api/documents/1/download#old", 4), "/api/documents/1/download#page=4");
 });
+
+test("POST /api/search forwards sourceTypes filters to searchUserDocuments and match_document_chunks RPC", async () => {
+  const Module = await import("node:module");
+  const path = await import("node:path");
+  const { NextRequest } = await import("next/server");
+
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  }
+  if (!process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_test_key";
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+  }
+
+  const nodeModule = Module.default as unknown as {
+    _resolveFilename: (
+      request: string,
+      parent: unknown,
+      isMain: boolean,
+      options: unknown,
+    ) => string;
+  };
+  const originalResolve = nodeModule._resolveFilename;
+  nodeModule._resolveFilename = function resolveWithAlias(
+    request: string,
+    parent: unknown,
+    isMain: boolean,
+    options: unknown,
+  ): string {
+    if (request === "server-only") {
+      return path.resolve(process.cwd(), "src/types/search.ts");
+    }
+    if (request.startsWith("@/")) {
+      return originalResolve.call(
+        this,
+        path.resolve(process.cwd(), "src", request.slice(2)),
+        parent,
+        isMain,
+        options,
+      );
+    }
+    return originalResolve.call(this, request, parent, isMain, options);
+  };
+
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+  const nextHeadersPath = require.resolve("next/headers");
+  const supabaseSsrPath = require.resolve("@supabase/ssr");
+  const embeddingsPath = path.resolve(
+    process.cwd(),
+    "src/lib/gemini/embeddings.ts",
+  );
+
+  require.cache[nextHeadersPath] = {
+    id: nextHeadersPath,
+    filename: nextHeadersPath,
+    loaded: true,
+    exports: {
+      cookies: async () => ({ getAll: () => [], set: () => undefined }),
+    },
+  } as unknown as NodeJS.Module;
+
+  require.cache[supabaseSsrPath] = {
+    id: supabaseSsrPath,
+    filename: supabaseSsrPath,
+    loaded: true,
+    exports: {
+      createServerClient: () => ({
+        auth: {
+          getUser: async () => ({
+            data: { user: { id: "11111111-1111-4111-8111-111111111111" } },
+            error: null,
+          }),
+        },
+        rpc: async (fn: string, args: Record<string, unknown>) => {
+          rpcCalls.push({ fn, args });
+          return {
+            data: [
+              {
+                chunk_id: "chunk-note-1",
+                document_id: "doc-note-1",
+                document_title: "My Personal Note",
+                file_name: "note.md",
+                source_type: "note",
+                note_id: "22222222-2222-4222-8222-222222222222",
+                chunk_index: 0,
+                page_number: null,
+                content: "Note search passage.",
+                token_count: 8,
+                similarity: 0.92,
+              },
+            ],
+            error: null,
+          };
+        },
+      }),
+    },
+  } as unknown as NodeJS.Module;
+
+  const unitVec = new Array<number>(GEMINI_EMBEDDING_DIMENSIONS).fill(0);
+  unitVec[0] = 1;
+  require.cache[embeddingsPath] = {
+    id: embeddingsPath,
+    filename: embeddingsPath,
+    loaded: true,
+    exports: {
+      embedSearchQuery: async () => unitVec,
+    },
+  } as unknown as NodeJS.Module;
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const searchRoute = require("../../../app/api/search/route.ts") as typeof import("../../../app/api/search/route");
+
+    const noteOnlyRes = await searchRoute.POST(
+      new NextRequest("http://localhost/api/search", {
+        method: "POST",
+        body: JSON.stringify({
+          query: "distributed consensus",
+          sourceTypes: ["note"],
+        }),
+      }),
+    );
+    assert.equal(noteOnlyRes.status, 200);
+    const body = (await noteOnlyRes.json()) as {
+      sourceTypes: string[] | null;
+      matches: { sourceType: string; noteId: string | null }[];
+    };
+    assert.deepEqual(body.sourceTypes, ["note"]);
+    assert.equal(body.matches[0]?.sourceType, "note");
+    assert.equal(
+      body.matches[0]?.noteId,
+      "22222222-2222-4222-8222-222222222222",
+    );
+    assert.equal(rpcCalls[0]?.fn, "match_document_chunks");
+    assert.deepEqual(rpcCalls[0]?.args.p_source_types, ["note"]);
+
+    const badSourceRes = await searchRoute.POST(
+      new NextRequest("http://localhost/api/search", {
+        method: "POST",
+        body: JSON.stringify({
+          query: "distributed consensus",
+          sourceTypes: ["audio"],
+        }),
+      }),
+    );
+    assert.equal(badSourceRes.status, 400);
+  } finally {
+    nodeModule._resolveFilename = originalResolve;
+  }
+});

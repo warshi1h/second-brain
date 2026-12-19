@@ -1,5 +1,6 @@
 import type { EmbeddingStatus } from "../../types/documents";
 import type {
+  ClaimNoteEmbeddingRpcRow,
   NoteChunkItem,
   NoteDocumentRelationRow,
   NoteErrorCode,
@@ -258,6 +259,58 @@ export function parseNoteJoinedRow(data: unknown): NoteJoinedRow | null {
   }
 
   return data as unknown as NoteJoinedRow;
+}
+
+/**
+ * Validates and unwraps the single row returned from `public.claim_note_embedding`.
+ */
+export function parseClaimNoteEmbeddingRpcRow(
+  data: unknown,
+): ClaimNoteEmbeddingRpcRow | null {
+  let candidate: unknown = data;
+  if (Array.isArray(data)) {
+    if (data.length !== 1) {
+      return null;
+    }
+    candidate = data[0];
+  }
+
+  if (!isPlainRecord(candidate)) {
+    return null;
+  }
+
+  if (typeof candidate.already_ready !== "boolean") {
+    return null;
+  }
+
+  if (candidate.already_ready) {
+    if (candidate.attempt_id !== null) {
+      return null;
+    }
+  } else if (!isValidUuidString(candidate.attempt_id)) {
+    return null;
+  }
+
+  if (!isValidUuidString(candidate.document_id)) {
+    return null;
+  }
+
+  if (
+    typeof candidate.content_version !== "number" ||
+    !Number.isSafeInteger(candidate.content_version) ||
+    candidate.content_version < 1
+  ) {
+    return null;
+  }
+
+  if (
+    typeof candidate.content_hash !== "string" ||
+    candidate.content_hash.trim().length === 0
+  ) {
+    return null;
+  }
+
+  return candidate as unknown as ClaimNoteEmbeddingRpcRow;
 }
 
 function unwrapSingleRelation<T>(

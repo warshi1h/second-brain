@@ -9,9 +9,13 @@ import type { DocumentRecord } from "@/types/documents";
 
 interface LibraryWorkspaceProps {
   readonly documents: readonly DocumentRecord[];
+  readonly indexedKnowledgeCount?: number;
 }
 
-export function LibraryWorkspace({ documents }: LibraryWorkspaceProps) {
+export function LibraryWorkspace({
+  documents,
+  indexedKnowledgeCount,
+}: LibraryWorkspaceProps) {
   const { uploadState, isUploading, uploadPdf, cancelUpload, resetFeedback } =
     usePdfUpload();
   const [highlightedDocumentId, setHighlightedDocumentId] = useState<
@@ -61,6 +65,7 @@ export function LibraryWorkspace({ documents }: LibraryWorkspaceProps) {
 
       <SemanticSearchPanel
         documents={documents}
+        indexedKnowledgeCount={indexedKnowledgeCount}
         onLocateDocument={handleLocateDocument}
       />
 

@@ -1,14 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   CloseIcon,
   DocumentIcon,
   ExternalLinkIcon,
+  NotesIcon,
   SearchIcon,
 } from "@/components/ui/icons";
-import { useSemanticSearch } from "@/features/library/hooks/use-semantic-search";
+import {
+  type SearchSourceFilter,
+  useSemanticSearch,
+} from "@/features/library/hooks/use-semantic-search";
 import { buildPdfPageUrl } from "@/features/library/lib/pdf-url";
 import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/search/constants";
 import type { DocumentRecord } from "@/types/documents";
@@ -16,6 +21,7 @@ import type { SearchMatch } from "@/types/search";
 
 interface SemanticSearchPanelProps {
   readonly documents: readonly DocumentRecord[];
+  readonly indexedKnowledgeCount?: number;
   readonly onLocateDocument: (documentId: string) => void;
 }
 
@@ -63,6 +69,7 @@ function getSimilarityBadgeClasses(similarity: number): string {
 
 export function SemanticSearchPanel({
   documents,
+  indexedKnowledgeCount,
   onLocateDocument,
 }: SemanticSearchPanelProps) {
   const {
@@ -72,6 +79,8 @@ export function SemanticSearchPanel({
     setMatchThreshold,
     matchCount,
     setMatchCount,
+    sourceFilter,
+    setSourceFilter,
     status,
     isSearching,
     response,
@@ -87,9 +96,13 @@ export function SemanticSearchPanel({
   const [openingChunkId, setOpeningChunkId] = useState<string | null>(null);
   const [openPdfError, setOpenPdfError] = useState<string | null>(null);
 
-  const indexedDocumentCount = documents.filter(
+  const indexedPdfCount = documents.filter(
     (doc) => doc.status === "ready" && doc.embeddingStatus === "ready",
   ).length;
+  const totalIndexedCount = Math.max(
+    indexedPdfCount,
+    indexedKnowledgeCount ?? indexedPdfCount,
+  );
   const documentIdSet = new Set(documents.map((doc) => doc.id));
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -152,8 +165,8 @@ export function SemanticSearchPanel({
             Semantic Search
           </h2>
           <span className="inline-flex items-center rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
-            {indexedDocumentCount}{" "}
-            {indexedDocumentCount === 1 ? "indexed PDF" : "indexed PDFs"}
+            {totalIndexedCount}{" "}
+            {totalIndexedCount === 1 ? "indexed source" : "indexed sources"}
           </span>
         </div>
 
@@ -178,7 +191,7 @@ export function SemanticSearchPanel({
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="relative flex-1">
               <label htmlFor="library-semantic-search-input" className="sr-only">
-                Search indexed PDF content
+                Search indexed PDF and note content
               </label>
               <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-500">
                 <SearchIcon className="h-4 w-4" />
@@ -189,7 +202,7 @@ export function SemanticSearchPanel({
                 value={inputQuery}
                 maxLength={SEARCH_QUERY_MAX_LENGTH}
                 onChange={(event) => setInputQuery(event.target.value)}
-                placeholder="Search concepts, questions, or passages across your PDFs..."
+                placeholder="Search concepts, questions, or passages across your PDFs and notes..."
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-2.5 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               />
             </div>
@@ -253,11 +266,27 @@ export function SemanticSearchPanel({
                   ))}
                 </select>
               </label>
+
+              <label className="inline-flex items-center gap-2">
+                <span>Sources</span>
+                <select
+                  aria-label="Source filter"
+                  value={sourceFilter}
+                  onChange={(event) =>
+                    setSourceFilter(event.target.value as SearchSourceFilter)
+                  }
+                  className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                >
+                  <option value="all">PDFs &amp; Notes</option>
+                  <option value="pdf">PDFs only</option>
+                  <option value="note">Notes only</option>
+                </select>
+              </label>
             </div>
 
-            {indexedDocumentCount === 0 ? (
+            {totalIndexedCount === 0 ? (
               <p className="text-xs text-amber-300/90">
-                Extract text and generate embeddings on a PDF below to make it
+                Index a PDF below or save non-empty Markdown notes to make them
                 searchable.
               </p>
             ) : null}
@@ -345,7 +374,8 @@ export function SemanticSearchPanel({
                   match.content,
                 );
                 const similarityPercent = Math.round(match.similarity * 100);
-                const docInLibrary = documentIdSet.has(match.documentId);
+                const isNote = match.sourceType === "note";
+                const docInLibrary = !isNote && documentIdSet.has(match.documentId);
                 const isOpeningPdf = openingChunkId === match.chunkId;
 
                 return (
@@ -357,7 +387,20 @@ export function SemanticSearchPanel({
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-indigo-400">
-                            <DocumentIcon className="h-3.5 w-3.5" />
+                            {isNote ? (
+                              <NotesIcon className="h-3.5 w-3.5" />
+                            ) : (
+                              <DocumentIcon className="h-3.5 w-3.5" />
+                            )}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                              isNote
+                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                                : "border-indigo-500/30 bg-indigo-500/10 text-indigo-300"
+                            }`}
+                          >
+                            {isNote ? "Note" : "PDF"}
                           </span>
                           <p className="truncate text-sm font-medium text-zinc-100">
                             {match.documentTitle}
@@ -370,8 +413,12 @@ export function SemanticSearchPanel({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400">
-                          <span className="truncate">{match.fileName}</span>
-                          {match.pageNumber !== null ? (
+                          {isNote ? (
+                            <span>Personal note</span>
+                          ) : (
+                            <span className="truncate">{match.fileName}</span>
+                          )}
+                          {!isNote && match.pageNumber !== null ? (
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="text-zinc-300">
@@ -391,35 +438,53 @@ export function SemanticSearchPanel({
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={!docInLibrary}
-                          onClick={() => onLocateDocument(match.documentId)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                        >
-                          <span>Locate in library</span>
-                        </button>
+                        {isNote ? (
+                          match.noteId ? (
+                            <Link
+                              href={`/dashboard/notes?note=${encodeURIComponent(match.noteId)}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-400/50 hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                            >
+                              <NotesIcon className="h-3.5 w-3.5" />
+                              <span>Open note</span>
+                            </Link>
+                          ) : (
+                            <span className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-500">
+                              Note unavailable
+                            </span>
+                          )
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={!docInLibrary}
+                              onClick={() => onLocateDocument(match.documentId)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                            >
+                              <span>Locate in library</span>
+                            </button>
 
-                        <button
-                          type="button"
-                          disabled={isOpeningPdf}
-                          onClick={() => handleOpenPdfAtPage(match)}
-                          aria-label={
-                            match.pageNumber !== null
-                              ? `Open ${match.documentTitle} at page ${match.pageNumber}`
-                              : `Open ${match.documentTitle}`
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-300 transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                        >
-                          <ExternalLinkIcon className="h-3.5 w-3.5" />
-                          <span>
-                            {isOpeningPdf
-                              ? "Opening..."
-                              : match.pageNumber !== null
-                                ? `Open PDF (p. ${match.pageNumber})`
-                                : "Open PDF"}
-                          </span>
-                        </button>
+                            <button
+                              type="button"
+                              disabled={isOpeningPdf}
+                              onClick={() => handleOpenPdfAtPage(match)}
+                              aria-label={
+                                match.pageNumber !== null
+                                  ? `Open ${match.documentTitle} at page ${match.pageNumber}`
+                                  : `Open ${match.documentTitle}`
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-medium text-indigo-300 transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                            >
+                              <ExternalLinkIcon className="h-3.5 w-3.5" />
+                              <span>
+                                {isOpeningPdf
+                                  ? "Opening..."
+                                  : match.pageNumber !== null
+                                    ? `Open PDF (p. ${match.pageNumber})`
+                                    : "Open PDF"}
+                              </span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
 

@@ -6,9 +6,22 @@ import {
   SEARCH_DEFAULT_MATCH_THRESHOLD,
 } from "@/lib/search/constants";
 import { validateSearchRequest } from "@/lib/search/validation";
-import type { SearchResponse } from "@/types/search";
+import type { SearchResponse, SearchSourceType } from "@/types/search";
 
 export type SemanticSearchStatus = "idle" | "searching" | "success" | "error";
+export type SearchSourceFilter = "all" | "pdf" | "note";
+
+function toSourceTypesParam(
+  filter: SearchSourceFilter,
+): readonly SearchSourceType[] | undefined {
+  if (filter === "pdf") {
+    return ["pdf"];
+  }
+  if (filter === "note") {
+    return ["note"];
+  }
+  return undefined;
+}
 
 export function useSemanticSearch() {
   const [inputQuery, setInputQuery] = useState("");
@@ -18,6 +31,7 @@ export function useSemanticSearch() {
   const [matchCount, setMatchCount] = useState<number>(
     SEARCH_DEFAULT_MATCH_COUNT,
   );
+  const [sourceFilter, setSourceFilter] = useState<SearchSourceFilter>("all");
   const [status, setStatus] = useState<SemanticSearchStatus>("idle");
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,15 +52,19 @@ export function useSemanticSearch() {
       readonly query?: string;
       readonly matchThreshold?: number;
       readonly matchCount?: number;
+      readonly sourceFilter?: SearchSourceFilter;
     }) => {
       const targetQuery = overrides?.query ?? inputQuery;
       const targetThreshold = overrides?.matchThreshold ?? matchThreshold;
       const targetCount = overrides?.matchCount ?? matchCount;
+      const targetSourceFilter = overrides?.sourceFilter ?? sourceFilter;
+      const sourceTypes = toSourceTypesParam(targetSourceFilter);
 
       const validated = validateSearchRequest({
         query: targetQuery,
         matchThreshold: targetThreshold,
         matchCount: targetCount,
+        ...(sourceTypes ? { sourceTypes } : {}),
       });
 
       if (!validated.ok) {
@@ -133,7 +151,7 @@ export function useSemanticSearch() {
         }
       }
     },
-    [inputQuery, matchThreshold, matchCount],
+    [inputQuery, matchThreshold, matchCount, sourceFilter],
   );
 
   const cancelSearch = useCallback(() => {
@@ -162,6 +180,8 @@ export function useSemanticSearch() {
     setMatchThreshold,
     matchCount,
     setMatchCount,
+    sourceFilter,
+    setSourceFilter,
     status,
     isSearching: status === "searching",
     response,

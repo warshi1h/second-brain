@@ -1,9 +1,15 @@
 import { DashboardHeader } from "@/features/dashboard/components/dashboard-header";
 import { LibraryWorkspace } from "@/features/library/components/library-workspace";
-import { listUserDocuments } from "@/services/documents/queries";
+import {
+  getUserIndexedDocumentCount,
+  listUserDocuments,
+} from "@/services/documents/queries";
 
 export default async function LibraryPage() {
-  const documents = await listUserDocuments();
+  const [documents, indexedKnowledgeCount] = await Promise.all([
+    listUserDocuments(),
+    getUserIndexedDocumentCount(),
+  ]);
 
   return (
     <div className="space-y-8">
@@ -12,7 +18,10 @@ export default async function LibraryPage() {
         description="Upload, view, download, and manage your private PDF knowledge library."
       />
 
-      <LibraryWorkspace documents={documents} />
+      <LibraryWorkspace
+        documents={documents}
+        indexedKnowledgeCount={indexedKnowledgeCount}
+      />
     </div>
   );
 }
