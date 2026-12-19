@@ -21,6 +21,7 @@ body {
     "Segoe UI", Roboto, sans-serif;
 }
 
+.markdown-prose .katex-display,
 .chat-markdown .katex-display {
   max-width: 100%;
   overflow-x: auto;
@@ -28,6 +29,7 @@ body {
   padding: 0.25rem 0;
 }
 
+.markdown-prose pre code.hljs,
 .chat-markdown pre code.hljs {
   background: transparent;
   padding: 0;

@@ -2,6 +2,7 @@ export type AppIconName =
   | "brain"
   | "overview"
   | "library"
+  | "notes"
   | "chat"
   | "settings"
   | "search"
@@ -16,4 +17,7 @@ export type AppIconName =
   | "trash"
   | "external-link"
   | "download"
-  | "refresh";
+  | "refresh"
+  | "pin"
+  | "tag"
+  | "check";

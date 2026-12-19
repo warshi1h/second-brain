@@ -195,10 +195,48 @@ export function RefreshIcon(props: IconProps) {
   );
 }
 
+export function NotesIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z" />
+      <path d="M15 3v4a2 2 0 0 0 2 2h4" />
+      <path d="M8 13h8" />
+      <path d="M8 17h5" />
+    </BaseIcon>
+  );
+}
+
+export function PinIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </BaseIcon>
+  );
+}
+
+export function TagIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
+      <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+    </BaseIcon>
+  );
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M20 6 9 17l-5-5" />
+    </BaseIcon>
+  );
+}
+
 const ICON_MAP = {
   brain: BrainIcon,
   overview: OverviewIcon,
   library: LibraryIcon,
+  notes: NotesIcon,
   chat: ChatIcon,
   settings: SettingsIcon,
   search: SearchIcon,
@@ -214,6 +252,9 @@ const ICON_MAP = {
   "external-link": ExternalLinkIcon,
   download: DownloadIcon,
   refresh: RefreshIcon,
+  pin: PinIcon,
+  tag: TagIcon,
+  check: CheckIcon,
 } as const;
 
 export function AppIcon({
