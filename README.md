@@ -2,7 +2,7 @@
 
 **An AI-powered personal knowledge management application for securely storing PDFs, writing and organizing Markdown notes, indexing both with 768-dimensional vector embeddings, running semantic search, and asking citation-backed questions through Retrieval-Augmented Generation (RAG).**
 
-> **Current Status (Task 012 Complete Locally - Stages 2A-2F):** Authentication, private PDF upload/extraction/embedding, the complete Notes workspace (`Write`/`Split`/`Preview` Markdown editor, tags, pinning, debounced autosave with optimistic concurrency, and `POST /api/notes/[id]/embed` indexing), source-aware semantic search across PDFs and Notes, and grounded RAG chat with source-aware citations are implemented and verified locally. The Task 012 database migration ([`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql)) has **not yet been applied** to the remote Supabase project, so live hosted testing of Notes and unified PDF/Note retrieval remains pending migration deployment.
+> **Current Status (Task 012 Complete Locally - Stages 2A-2F):** Authentication, private PDF upload/extraction/chunking/embeddings, the complete Notes workspace (`Write`/`Split`/`Preview` Markdown editor, tags, pinning, debounced autosave with optimistic concurrency, and `POST /api/notes/[id]/embed` indexing), source-aware semantic search across PDFs and Notes, and Notes-aware grounded RAG chat with citations are implemented and verified locally. The Task 012 database migration ([`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql)) has **not yet been applied** to the remote Supabase project, so live end-to-end integration testing of Notes and unified PDF/Note retrieval remains **pending**. See [`CHANGELOG.md`](./CHANGELOG.md) for the chronological milestone history.
 
 ---
 
@@ -26,11 +26,12 @@
 |---|---|---|
 | **Authentication & Protected Dashboard** | Implemented | Email/password signup, login, email confirmation (`/auth/confirm`), sign-out, SSR session refresh (`src/proxy.ts`), and `supabase.auth.getUser()` checks across dashboard routes and API handlers. |
 | **PDF Storage & Library** | Implemented | Private Supabase Storage (`documents` bucket) with `.pdf` / `application/pdf` validation, `25 MiB` limit, `%PDF-` magic-byte checks, `60s` signed upload/download URLs, cascading deletion, and `source_type = 'pdf'` isolation. |
-| **PDF Text Extraction & Chunking** | Implemented | Server-only `unpdf` page extraction (`200` pages max, `5 MiB` UTF-8 text cap) into `document_pages`, plus page-bounded recursive chunking (`1,550` target / `1,800` max chars, `220`-char overlap, `500` chunks max). |
-| **Notes Workspace & Markdown Editor** | Implemented (Stage 2E) | `/dashboard/notes` workspace integrated into dashboard navigation and overview stats, supporting create/open/edit/delete with confirmation, pinning, tag management (`<= 20` tags), search/tag/pinned filters, pagination, `Write` / `Split` / `Preview` modes via shared `MarkdownRenderer`, and debounced autosave with `expectedContentVersion` conflict recovery (`409`). |
+| **PDF Text Extraction & Chunking** | Implemented | Server-only `unpdf` page extraction (`200` pages max, `5 MiB` UTF-8 text cap) into `document_pages`, plus deterministic page-bounded recursive chunking (`1,550` target / `1,800` max chars, `220`-char overlap, `500` chunks max). |
+| **PDF Embeddings** | Implemented | Resumable, staged 768-dimensional `gemini-embedding-2` generation via `POST /api/documents/[id]/embed`, writing batches to `document_chunk_staging` with atomic publication to `document_chunks` and HNSW vector indexing. |
+| **Notes Workspace & Markdown Editor** | Implemented (Stage 2E) | `/dashboard/notes` workspace integrated into dashboard navigation and overview stats, supporting create/open/edit/delete with confirmation, pinning, tag management (`<= 20` tags), search/tag/pinned filters, pagination, `Write` / `Split` / `Preview` modes via shared `MarkdownRenderer`, debounced autosave (`800ms`) with `expectedContentVersion` conflict recovery (`409`), and post-save automatic indexing (`1,400ms`). |
 | **Notes CRUD & Indexing APIs** | Implemented (Stages 2C-2D, 2F) | Authenticated `/api/notes`, `/api/notes/[id]`, and `/api/notes/[id]/embed` routes (`512 KiB` body limit, `Cache-Control: no-store`, strict validation), Markdown-preserving chunking, and fenced `claim_note_embedding` -> `gemini-embedding-2` -> `publish_note_chunks` indexing with retry and stale-attempt protection. |
-| **Source-Aware Semantic Search** | Implemented (Task 010 + Stage 2F) | Authenticated `POST /api/search` and Library search panel supporting `All`, `PDFs only`, and `Notes only` filtering via `sourceTypes`, returning `sourceType` / `noteId`, similarity scores, `#page=N` links for PDFs, and `/dashboard/notes?note=...` links for Notes. |
-| **RAG Chat with PDF & Note Citations** | Implemented (Task 011 + Stage 2F) | Grounded Q&A (`POST /api/ai/ask`) via `gemini-3.8-flash` (overridable via `GEMINI_CHAT_MODEL`), deterministic zero-match fallback, persisted `conversations` / `messages` / `message_sources`, XSS-safe Markdown + KaTeX + highlight.js rendering, and distinct `PDF` (`Open PDF`) and `Note` (`Open note`) citations. |
+| **Source-Aware Semantic Search** | Implemented (Task 010 + Stage 2F) | Authenticated `POST /api/search` and Library search panel supporting `All`, `PDFs only`, and `Notes only` filtering via `sourceTypes`, returning `sourceType` / `noteId`, cosine similarity scores, `#page=N` links for PDFs, and `/dashboard/notes?note=...` links for Notes. |
+| **Notes-Aware RAG Chat with Citations** | Implemented (Task 011 + Stage 2F) | Grounded Q&A (`POST /api/ai/ask`) via `gemini-3.8-flash` (overridable via `GEMINI_CHAT_MODEL`) over retrieved PDF and Note passages, deterministic zero-match fallback, persisted `conversations` / `messages` / `message_sources`, XSS-safe Markdown + KaTeX + highlight.js rendering, distinct `PDF` (`Open PDF`) and `Note` (`Open note`) citations, and graceful unavailable-source handling. |
 
 ---
 
@@ -92,7 +93,7 @@ flowchart TD
 - **Services & Pure Libs (`src/services/`, `src/lib/`)**: Domain services orchestrate Supabase and Gemini operations (`documents/`, `notes/`, `search/`, `ai/`, `auth/`), while `src/lib/` isolates validation, recursive chunking, RPC mapping, retry/error classification, and unit tests.
 - **Supabase RLS & Security**: All routes and services run under cookie-scoped user credentials (`@supabase/ssr`), RLS policies, and `SECURITY INVOKER` SQL functions (`SET search_path = ''`), keeping `GEMINI_API_KEY` and `GEMINI_CHAT_MODEL` strictly behind `import "server-only"`.
 
-Further specifications live in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md), [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md), and [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md).
+Further specifications live in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md), [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md), [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md), and [`CHANGELOG.md`](./CHANGELOG.md).
 
 ---
 
@@ -244,7 +245,7 @@ Migrations under [`supabase/migrations/`](./supabase/migrations):
 
 ## Current Limitations
 
-- **Pending Remote Task 012 Migration:** Remote database deployment of `20261212100000_notes_knowledge_management.sql` is pending, so live end-to-end verification of `/dashboard/notes`, `/api/notes/*`, Note indexing, and unified PDF/Note search & RAG against hosted Supabase has not yet been performed.
+- **Pending Remote Task 012 Migration & Live Integration Testing:** Remote database deployment of `20261212100000_notes_knowledge_management.sql` is **pending**, so live end-to-end integration testing of `/dashboard/notes`, `/api/notes/*`, Note indexing, and unified PDF/Note search & RAG against hosted Supabase has **not yet been performed** (covered locally by unit, SSR, and mocked route-handler tests).
 - **Document & Note Processing Caps:** PDF extraction is bounded at `200` pages and `5 MiB` UTF-8 text; PDF and Note indexing are each capped at `500` chunks (`1,550` target / `1,800` max chars, `220`-char overlap). Notes embed in a single server request within a `45s` budget (`15` chunks/batch).
 - **No OCR for Scanned PDFs:** Only PDFs with selectable embedded text can be extracted.
 - **Synchronous RAG & Retrieval Calibration:** `POST /api/ai/ask` returns synchronous JSON responses, default similarity threshold (`0.45`) remains subject to calibration, and deleting or re-indexing a PDF or Note replaces/cascades chunk IDs referenced in historical `message_sources` rows.
@@ -264,9 +265,10 @@ Migrations under [`supabase/migrations/`](./supabase/migrations):
 - **Stage 2A:** PDF isolation and search contract - Completed.
 - **Stage 2B:** Notes foundation and embedding support - Completed.
 - **Stage 2C:** Notes CRUD service - Completed.
-- **Stage 2D:** Notes CRUD API - Completed (local tests passed; remote live testing pending migration).
-- **Stage 2E:** Notes frontend (workspace, Markdown editor, tags, pinning, debounced autosave, optimistic concurrency) - Completed (local automated tests passed).
-- **Stage 2F:** Note indexing (`POST /api/notes/[id]/embed`), source-aware semantic search, and Note citations in RAG chat - Completed (local automated tests passed; remote live testing pending migration).
+- **Stage 2D:** Notes CRUD API - Completed locally (live end-to-end testing pending migration).
+- **Stage 2E:** Notes frontend (workspace, Markdown editor, tags, pinning, debounced autosave, optimistic concurrency) - Completed locally (automated unit & SSR tests passed; live end-to-end testing pending migration).
+- **Stage 2F:** Note indexing (`POST /api/notes/[id]/embed`), source-aware semantic search, and Note citations in RAG chat - Completed locally (automated unit, SSR & route tests passed; live end-to-end testing pending migration).
+- **Pending Deployment & E2E Verification:** Apply `20261212100000_notes_knowledge_management.sql` to Supabase and complete live end-to-end integration testing across Notes CRUD, Note indexing, and unified PDF/Note Search & RAG.
 
 ### Documented Future Improvements
 - OCR support for scanned/image-only PDFs.
