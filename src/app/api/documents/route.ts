@@ -11,7 +11,7 @@ export async function GET() {
   if (!context) {
     return NextResponse.json(
       { error: "Authentication required." },
-      { status: 401 },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
     );
   }
 

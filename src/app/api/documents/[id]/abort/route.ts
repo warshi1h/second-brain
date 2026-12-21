@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { abortOrFailDocumentUpload } from "@/services/documents/lifecycle";
+import { getAuthenticatedContext } from "@/services/documents/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -7,6 +8,14 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const authContext = await getAuthenticatedContext();
+  if (!authContext) {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const { id } = await context.params;
 
   let reason: string | undefined;
@@ -35,7 +44,7 @@ export async function POST(
   if (!result.ok) {
     return NextResponse.json(
       { error: result.error },
-      { status: result.status },
+      { status: result.status, headers: { "Cache-Control": "no-store" } },
     );
   }
 

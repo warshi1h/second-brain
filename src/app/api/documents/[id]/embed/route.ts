@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { embedUserDocument } from "@/services/documents/embedding";
+import { getAuthenticatedContext } from "@/services/documents/queries";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,14 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const authContext = await getAuthenticatedContext();
+  if (!authContext) {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const { id } = await context.params;
 
   let body: EmbedRequestBody = {};
