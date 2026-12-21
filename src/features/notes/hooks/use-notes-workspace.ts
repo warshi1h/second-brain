@@ -14,7 +14,9 @@ import {
   NOTES_UI_PAGE_SIZE,
   NOTES_UI_SEARCH_DEBOUNCE_MS,
   removeNoteSummary,
+  selectNonStaleNoteRecord,
   upsertNoteSummaryFromRecord,
+  upsertNoteSummaryIfNotStale,
 } from "@/lib/notes/ui";
 import type { NoteRecord, NoteSummary } from "@/types/notes";
 
@@ -389,10 +391,8 @@ export function useNotesWorkspace({
   }, []);
 
   const applyExternalNoteUpdate = useCallback((updated: NoteRecord) => {
-    setNotes((prev) => upsertNoteSummaryFromRecord(prev, updated));
-    setActiveNote((current) =>
-      current && current.id === updated.id ? updated : current,
-    );
+    setNotes((prev) => upsertNoteSummaryIfNotStale(prev, updated));
+    setActiveNote((current) => selectNonStaleNoteRecord(current, updated));
   }, []);
 
   const availableTags = useMemo(() => {

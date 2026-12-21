@@ -19,9 +19,11 @@ import {
   hasNoteMetadataChanges,
   hasUnsavedNoteChanges,
   removeNoteSummary,
+  selectNonStaleNoteRecord,
   sortNotesByPinnedAndUpdated,
   toNoteSummaryFromRecord,
   upsertNoteSummaryFromRecord,
+  upsertNoteSummaryIfNotStale,
 } from "../ui";
 
 const tsxCache = new Map<string, unknown>();
@@ -499,4 +501,49 @@ test("notes-client maps 409 conflict, 401 expiry, and abort cleanly", async () =
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("stale external indexing updates never overwrite newer saved note versions", () => {
+  const newerRecord = makeNoteRecord({
+    contentVersion: 3,
+    content: "Newer saved content",
+    embeddingStatus: "pending",
+    indexingState: "pending",
+    chunkCount: null,
+  });
+  const staleIndexedRecord = makeNoteRecord({
+    contentVersion: 2,
+    content: "Older indexed content",
+    embeddingStatus: "ready",
+    indexingState: "ready",
+    chunkCount: 2,
+  });
+
+  const activeAfterStale = selectNonStaleNoteRecord(
+    newerRecord,
+    staleIndexedRecord,
+  );
+  assert.equal(activeAfterStale?.contentVersion, 3);
+  assert.equal(activeAfterStale?.embeddingStatus, "pending");
+
+  const activeAfterFresh = selectNonStaleNoteRecord(
+    newerRecord,
+    makeNoteRecord({
+      contentVersion: 3,
+      content: "Newer saved content",
+      embeddingStatus: "ready",
+      indexingState: "ready",
+      chunkCount: 4,
+    }),
+  );
+  assert.equal(activeAfterFresh?.embeddingStatus, "ready");
+  assert.equal(activeAfterFresh?.chunkCount, 4);
+
+  const summaryList = [toNoteSummaryFromRecord(newerRecord)];
+  const listAfterStale = upsertNoteSummaryIfNotStale(
+    summaryList,
+    staleIndexedRecord,
+  );
+  assert.equal(listAfterStale[0]?.contentVersion, 3);
+  assert.equal(listAfterStale[0]?.indexingState, "pending");
 });

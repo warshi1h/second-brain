@@ -143,6 +143,14 @@ export function useNoteIndexing({
         return;
       }
 
+      const inFlightVersion = inFlightVersionRef.current.get(note.id);
+      if (
+        inFlightVersion !== undefined &&
+        inFlightVersion < note.contentVersion
+      ) {
+        cancelIndexing(note.id);
+      }
+
       if (note.embeddingStatus === "ready") {
         return;
       }

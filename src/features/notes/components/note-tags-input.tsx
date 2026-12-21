@@ -104,7 +104,7 @@ export function NoteTagsInput({
               type="text"
               value={inputValue}
               disabled={disabled}
-              maxLength={NOTE_TAG_MAX_LENGTH}
+              maxLength={NOTE_TAG_MAX_LENGTH * NOTE_MAX_TAGS}
               onChange={(event) => {
                 setInputValue(event.target.value);
                 if (tagError) {

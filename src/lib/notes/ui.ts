@@ -339,3 +339,33 @@ export function formatNoteApiError(
 
   return fallbackMessage;
 }
+
+/**
+ * Prevents asynchronous callbacks (e.g. background indexing completion) from
+ * replacing a newer saved note version with an older response.
+ */
+export function selectNonStaleNoteRecord(
+  current: NoteRecord | null,
+  incoming: NoteRecord,
+): NoteRecord | null {
+  if (!current || current.id !== incoming.id) {
+    return current;
+  }
+
+  if (incoming.contentVersion < current.contentVersion) {
+    return current;
+  }
+
+  return incoming;
+}
+
+export function upsertNoteSummaryIfNotStale(
+  notes: readonly NoteSummary[],
+  incoming: NoteRecord,
+): NoteSummary[] {
+  const existing = notes.find((item) => item.id === incoming.id);
+  if (existing && incoming.contentVersion < existing.contentVersion) {
+    return [...notes];
+  }
+  return upsertNoteSummaryFromRecord(notes, incoming);
+}
