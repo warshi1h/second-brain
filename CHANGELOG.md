@@ -4,10 +4,11 @@ Chronological summary of completed project milestones in **Second Brain**, based
 
 ---
 
-## Pending Release / Deployment
+## Deployment & Live Verification Status
 
-- **Task 012 Remote Migration:** [`supabase/migrations/20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql) has been authored, reviewed, and dry-run locally, and is **pending remote deployment** (`pnpm exec supabase db push --remote`).
-- **Live End-to-End Integration Testing (Task 012):** Live hosted verification of Notes CRUD (`/dashboard/notes`, `/api/notes/*`), Note indexing (`POST /api/notes/[id]/embed`), and unified PDF + Note semantic search and RAG chat is **pending migration deployment**.
+- **Task 012 Remote Migration (Applied 2026-12-21):** [`supabase/migrations/20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql) is **applied remotely** on `rhvlyfxwwoshkpouqqbm`. All 6 migrations were verified via `pnpm exec supabase migration list --remote`, remote schema tables/indexes (`public.notes`, `documents_note_id_key`, `documents_user_source_type_created_idx`, `notes_user_pinned_updated_idx`, `notes_tags_gin_idx`) were verified via `supabase inspect db`, live `/api/health/supabase` (`200 ok`) and unauthenticated `401`/`307` API guards passed against Next.js `pnpm build`, and live Gemini API (`gemini-embedding-2` 768-dim + `GEMINI_CHAT_MODEL`) connectivity succeeded.
+- **Authenticated Live End-to-End Testing (Task 012 — Pending):** Live authenticated testing of Notes CRUD (`/dashboard/notes`, `/api/notes/*`), Note indexing (`POST /api/notes/[id]/embed`), and unified PDF + Note semantic search and RAG chat remains **pending** an authenticated test account / browser session (`mailer_autoconfirm: false` on hosted Auth).
+- **Local Reliability Follow-ups (Uncommitted):** Hardened client-side Note indexing against stale-version response overwrites (`use-note-indexing.ts`, `use-notes-workspace.ts`, `src/lib/notes/ui.ts`) and expanded multi-tag input capacity (`note-tags-input.tsx`), alongside updating [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md) for Task 012.
 
 ---
 

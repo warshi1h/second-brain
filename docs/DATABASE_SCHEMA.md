@@ -1,11 +1,12 @@
 # Second Brain — Database Schema
 
 > **Migration Files**:
-> - [`supabase/migrations/20261202055825_initial_schema.sql`](../supabase/migrations/20261202055825_initial_schema.sql) (Initial schema — Task 004)
-> - [`supabase/migrations/20261202120500_storage_documents_bucket.sql`](../supabase/migrations/20261202120500_storage_documents_bucket.sql) (Private Storage bucket & policies — Task 007)
-> - [`supabase/migrations/20261204101500_document_pages.sql`](../supabase/migrations/20261204101500_document_pages.sql) (`document_pages`, `processing_attempt_id`, atomic `replace_document_pages` RPC — Task 008; local migration)
-> - [`supabase/migrations/20261205100000_document_chunks_embedding_state.sql`](../supabase/migrations/20261205100000_document_chunks_embedding_state.sql) (Embedding lifecycle, `document_chunk_staging`, claim/stage/fail/publish RPCs, stale chunk cleanup — Task 009; local migration not yet pushed to remote DB)
-> - [`supabase/migrations/20261208123500_semantic_search_rpc.sql`](../supabase/migrations/20261208123500_semantic_search_rpc.sql) (Semantic similarity search RPC `public.match_document_chunks` — Task 010; local migration not yet pushed to remote DB)
+> - [`supabase/migrations/20261202055825_initial_schema.sql`](../supabase/migrations/20261202055825_initial_schema.sql) (Initial schema — Task 004, applied remotely)
+> - [`supabase/migrations/20261202120500_storage_documents_bucket.sql`](../supabase/migrations/20261202120500_storage_documents_bucket.sql) (Private Storage bucket & policies — Task 007, applied remotely)
+> - [`supabase/migrations/20261204101500_document_pages.sql`](../supabase/migrations/20261204101500_document_pages.sql) (`document_pages`, `processing_attempt_id`, atomic `replace_document_pages` RPC — Task 008, applied remotely)
+> - [`supabase/migrations/20261205100000_document_chunks_embedding_state.sql`](../supabase/migrations/20261205100000_document_chunks_embedding_state.sql) (Embedding lifecycle, `document_chunk_staging`, claim/stage/fail/publish RPCs, stale chunk cleanup — Task 009, applied remotely)
+> - [`supabase/migrations/20261208123500_semantic_search_rpc.sql`](../supabase/migrations/20261208123500_semantic_search_rpc.sql) (Semantic similarity search RPC `public.match_document_chunks` — Task 010, applied remotely)
+> - [`supabase/migrations/20261212100000_notes_knowledge_management.sql`](../supabase/migrations/20261212100000_notes_knowledge_management.sql) (`public.notes`, `documents.source_type` / `note_id`, Note lifecycle & indexing RPCs, 4-arg `match_document_chunks` — Task 012, **applied remotely** on `rhvlyfxwwoshkpouqqbm`; live tables/indexes verified via Supabase CLI, authenticated live RPC E2E testing pending user session)
 
 ---
 
@@ -24,7 +25,8 @@
 
 ```text
 auth.users (id)
-  ├──< documents (id, user_id)
+  ├──< notes (id, user_id, document_id) <──(1:1 backing document)──┐
+  ├──< documents (id, user_id, source_type, note_id) ───────────────┘
   │      ├──< document_pages (id, document_id, user_id)
   │      ├──< document_chunk_staging (id, document_id, user_id)
   │      └──< document_chunks (id, document_id, user_id)
@@ -47,6 +49,8 @@ Stores metadata and processing lifecycle state for user-uploaded documents.
 | --- | --- | --- |
 | `id` | `uuid` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
 | `user_id` | `uuid` | `NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE` |
+| `source_type` | `text` | `NOT NULL DEFAULT 'pdf' CHECK (source_type IN ('pdf', 'note'))` *(Task 012)* |
+| `note_id` | `uuid` | Nullable `UNIQUE` (`documents_note_id_key`, `FOREIGN KEY (note_id, user_id) REFERENCES public.notes(id, user_id) ON DELETE CASCADE`) *(Task 012)* |
 | `title` | `text` | `NOT NULL CHECK (char_length(btrim(title)) > 0)` |
 | `file_name` | `text` | `NOT NULL CHECK (char_length(btrim(file_name)) > 0)` |
 | `file_path` | `text` | `NOT NULL CHECK (char_length(btrim(file_path)) > 0)` |
@@ -72,7 +76,39 @@ Stores metadata and processing lifecycle state for user-uploaded documents.
   - `documents_processing_attempt_state_chk`: ensures `processing_attempt_id` is non-null iff `status = 'processing'`
   - `documents_embedding_attempt_state_chk`: ensures `embedding_attempt_id` is non-null iff `embedding_status = 'processing'`
   - `documents_no_concurrent_extract_embed_chk`: prevents `status = 'processing'` and `embedding_status = 'processing'` simultaneously
+  - `documents_note_lifecycle_chk` *(Task 012)*: enforces `(source_type = 'pdf' AND note_id IS NULL)` OR `(source_type = 'note' AND note_id IS NOT NULL AND status = 'ready' AND processing_attempt_id IS NULL AND page_count IS NULL AND mime_type = 'text/markdown')`
   - `documents_user_embedding_status_idx`: `(user_id, embedding_status)`
+  - `documents_user_source_type_created_idx` *(Task 012)*: `(user_id, source_type, created_at DESC)`
+
+### 1a. `public.notes` & Note Lifecycle RPCs (`Task 012`, applied remotely)
+Stores user-owned Markdown notes paired 1:1 with a `source_type = 'note'` backing row in `public.documents` so unified vector indexing, semantic search, and RAG citations share `public.document_chunks` and `public.message_sources` without polluting PDF workflows.
+
+| Column | Type | Constraints |
+| --- | --- | --- |
+| `id` | `uuid` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
+| `user_id` | `uuid` | `NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE` |
+| `document_id` | `uuid` | `NOT NULL` (`UNIQUE`, composite FK `(document_id, user_id) REFERENCES public.documents(id, user_id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED`) |
+| `title` | `text` | `NOT NULL DEFAULT 'Untitled Note' CHECK (char_length(btrim(title)) BETWEEN 1 AND 200)` |
+| `content` | `text` | `NOT NULL DEFAULT '' CHECK (octet_length(content) <= 200000)` |
+| `tags` | `text[]` | `NOT NULL DEFAULT ARRAY[]::text[]` (max `20` items, 1D array) |
+| `is_pinned` | `boolean` | `NOT NULL DEFAULT false` |
+| `content_version` | `integer` | `NOT NULL DEFAULT 1 CHECK (content_version >= 1)` |
+| `content_hash` | `text` | `NOT NULL CHECK (char_length(btrim(content_hash)) > 0)` (deterministic SHA-256 of JSON `[title, content]`) |
+| `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
+| `updated_at` | `timestamptz` | `NOT NULL DEFAULT now()` (`set_notes_updated_at` trigger) |
+
+- **Non-Recursive Deletion & PDF Isolation**:
+  - `documents_note_user_fkey` uses `ON DELETE CASCADE` so deleting a Note cascades cleanly to its backing `documents` row, `document_chunks`, `document_chunk_staging`, and `message_sources`.
+  - `notes_document_user_fkey` uses `ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED`, allowing `create_note` insertion and preventing direct deletion of a Note's backing `documents` row while the Note exists, without trigger recursion.
+  - Because `documents_note_lifecycle_chk` requires `page_count IS NULL` for notes, `replace_document_pages` and `claim_or_resume_document_embedding` cannot mutate a Note's backing document even at the SQL RPC layer.
+- **Note RPCs (`SECURITY INVOKER`, `SET search_path = ''`, explicit `authenticated` grants)**:
+  - `public.compute_note_content_hash(p_title text, p_content text)`: `IMMUTABLE` SHA-256 helper.
+  - `public.create_note(...)`: atomically creates a `public.notes` row + backing `'note'` `public.documents` row.
+  - `public.update_note(...)`: locks `FOR UPDATE OF n, d`, enforces optional `p_expected_content_version` (`40001`), bumps `content_version` and clears chunks/resets indexing **only** when `title` or `content` changes (tag/pin metadata updates preserve indexing).
+  - `public.delete_note(p_note_id uuid)`: locks `FOR UPDATE OF n, d` and deletes the owned Note (FK cascades backing `documents` and chunks).
+  - `public.claim_note_embedding(...)`: verifies non-empty content, matching `(content_version, content_hash)`, and a 3-minute stale-lock window (`updated_at = pg_catalog.now()`), returning a fresh `attempt_id` (or idempotent `already_ready = true`).
+  - `public.fail_note_embedding(...)`: attempt-fenced transition to `embedding_status = 'failed'`.
+  - `public.publish_note_chunks(...)`: verifies `(attempt_id, chunk_spec_hash, total_chunks, content_version, content_hash)` under `FOR UPDATE OF n, d`, validates sequential `CASE` payload structure, 768 dims, unit-norm `[0.99, 1.01]`, and contiguous `0..N-1` indices, and atomically replaces `public.document_chunks` rows with `page_number = NULL`.
 
 ### 1b. `public.document_pages`
 Stores extracted per-page plain text and character counts for processed PDFs (`Task 008`).
@@ -113,13 +149,15 @@ Stores published chunked text segments, page-level citation coordinates, estimat
   - `document_chunks_document_chunk_index_key`: `UNIQUE (document_id, chunk_index)`
   - `document_chunks_id_document_user_key`: `UNIQUE (id, document_id, user_id)`
 
-### 2c. Semantic Search RPC (`public.match_document_chunks` — Task 010)
+### 2c. Semantic Search RPC (`public.match_document_chunks` — Task 010, Extended in Task 012)
 Performs pgvector cosine similarity search exclusively over published rows in `public.document_chunks` (`never` querying `public.document_chunk_staging`).
 
-- **Signature**:
+- **Previous 3-Arg Signature (Task 010)**:
   `public.match_document_chunks(p_query_embedding extensions.vector(768), p_match_threshold double precision DEFAULT 0.45, p_match_count integer DEFAULT 8)`
+- **Current Deployed Signature (Task 012)**:
+  `public.match_document_chunks(p_query_embedding extensions.vector(768), p_match_threshold double precision DEFAULT 0.45, p_match_count integer DEFAULT 8, p_source_types text[] DEFAULT NULL)`
 - **Return Columns (`TABLE`)**:
-  `chunk_id uuid`, `document_id uuid`, `document_title text`, `file_name text`, `chunk_index integer`, `page_number integer` *(nullable preserved)*, `content text`, `token_count integer` *(nullable preserved)*, `similarity double precision`.
+  `chunk_id uuid`, `document_id uuid`, `document_title text`, `file_name text`, `source_type text` *(Task 012)*, `note_id uuid` *(Task 012, nullable)*, `chunk_index integer`, `page_number integer` *(nullable preserved)*, `content text`, `token_count integer` *(nullable preserved)*, `similarity double precision`.
 - **Security & Runtime Hardening**:
   - Declared `STABLE SECURITY INVOKER`, `SET search_path = ''`, and `SET statement_timeout = '5s'`, with all objects, pgvector functions, and `<=>` operator explicitly schema-qualified (`public.*`, `auth.uid()`, `extensions.*`, `OPERATOR(extensions.<=>)`).
   - `REVOKE ALL` from `PUBLIC`, `anon`, and `authenticated`; `GRANT EXECUTE` exclusively to `authenticated`.
@@ -130,7 +168,8 @@ Performs pgvector cosine similarity search exclusively over published rows in `p
   3. Rejects zero or near-zero norm vectors via `v_norm := extensions.vector_norm(p_query_embedding); IF v_norm IS NULL OR v_norm <= 1e-6` with SQLSTATE `22023`.
   4. Rejects `NULL`, `'NaN'::double precision`, non-finite, or out-of-bounds `p_match_threshold` outside `[0.0, 1.0]` with SQLSTATE `22023`.
   5. Rejects `NULL` or out-of-bounds `p_match_count` outside `[1, 25]` with SQLSTATE `22023`.
-  - Filters `d.status = 'ready'`, `d.embedding_status = 'ready'`, `dc.embedding IS NOT NULL`, and similarity `(1.0 - (dc.embedding OPERATOR(extensions.<=>) p_query_embedding)) >= p_match_threshold`, ordered by `dc.embedding OPERATOR(extensions.<=>) p_query_embedding ASC LIMIT p_match_count` to preserve `document_chunks_embedding_hnsw_idx` index usage.
+  6. Validates optional `p_source_types` (`Task 012`) as a 1D array containing only `'pdf'` or `'note'` (`22023`).
+  - Filters `d.status = 'ready'`, `d.embedding_status = 'ready'`, `dc.embedding IS NOT NULL`, optional `(p_source_types IS NULL OR cardinality(p_source_types) = 0 OR d.source_type = ANY(p_source_types))`, and similarity `(1.0 - (dc.embedding OPERATOR(extensions.<=>) p_query_embedding)) >= p_match_threshold`, ordered by `dc.embedding OPERATOR(extensions.<=>) p_query_embedding ASC LIMIT p_match_count` to preserve `document_chunks_embedding_hnsw_idx` index usage.
 
 ### 2b. `public.document_chunk_staging`
 Resumable, attempt-fenced staging table for incremental embedding batches (`Task 009`). Carries **no** vector/HNSW index; future search queries strictly use `public.document_chunks`.
@@ -218,6 +257,9 @@ Links assistant responses to the exact document chunks (`page_number`, `chunk_in
 | --- | --- | --- | --- |
 | `documents_user_created_idx` | `documents` | `(user_id, created_at DESC)` | Library & recent documents timeline |
 | `documents_user_status_idx` | `documents` | `(user_id, status)` | Filtering documents by processing state |
+| `documents_user_source_type_created_idx` | `documents` | `(user_id, source_type, created_at DESC)` | Source-isolated PDF/Note listings *(Task 012)* |
+| `notes_user_pinned_updated_idx` | `notes` | `(user_id, is_pinned DESC, updated_at DESC)` | Pinned-first Notes sidebar ordering *(Task 012)* |
+| `notes_tags_gin_idx` | `notes` | `USING gin (tags)` | Tag filtering (`@>`) on personal Notes *(Task 012)* |
 | `document_chunks_user_doc_chunk_idx` | `document_chunks` | `(user_id, document_id, chunk_index)` | Ordered chunk reads per user/document |
 | `document_chunks_embedding_hnsw_idx` | `document_chunks` | `USING hnsw (embedding extensions.vector_cosine_ops)` | Approximate nearest-neighbor cosine similarity search |
 | `conversations_user_updated_idx` | `conversations` | `(user_id, updated_at DESC)` | Recent conversations sidebar ordering |
@@ -238,9 +280,9 @@ For an MVP personal knowledge base (hundreds to tens of thousands of chunks per 
 - **Two-Layer Access Control**: PostgreSQL checks object-level table privileges (`GRANT`/`REVOKE`) before evaluating Row-Level Security (`RLS`).
 - **Explicit Table Privileges**:
   - `REVOKE ALL` removes Supabase's default `public`-schema table grants from `PUBLIC`, `anon`, and `authenticated` on all five tables, eliminating unintended `anon` access and extra privileges (`TRUNCATE`, `REFERENCES`, `TRIGGER`).
-  - `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated` is granted on mutable/adopted tables (`documents`, `document_chunks`, `document_chunk_staging`, `conversations`).
+  - `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated` is granted on mutable/adopted tables (`documents`, `notes` *(Task 012)*, `document_chunks`, `document_chunk_staging`, `conversations`).
   - `GRANT SELECT, INSERT, DELETE ... TO authenticated` is granted on append-only/replace-only tables (`document_pages`, `messages`, `message_sources`), matching their RLS policy matrix.
-- **RLS Enabled on All Seven Tables** (`ENABLE ROW LEVEL SECURITY`).
+- **RLS Enabled on All Tables** (`ENABLE ROW LEVEL SECURITY` across all 7 existing tables and `public.notes` in Task 012).
 - **No `anon` Policies**: Every policy is restricted `TO authenticated`.
 - **Identity Predicate**: `(SELECT auth.uid()) = user_id` (initPlan pattern for statement-level evaluation).
 - **Composite Foreign-Key Defense in Depth**: Even if an authenticated user passes their own `user_id` alongside another user's `document_id`, `conversation_id`, `message_id`, or `chunk_id`, PostgreSQL rejects the insert/update at the composite foreign-key level.
@@ -248,6 +290,7 @@ For an MVP personal knowledge base (hundreds to tens of thousands of chunks per 
 | Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` |
 | --- | --- | --- | --- | --- |
 | `documents` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
+| `notes` *(Task 012)* | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `document_pages` | `USING` | `WITH CHECK` | — *(replace-only via RPC)* | `USING` |
 | `document_chunk_staging` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |
 | `document_chunks` | `USING` | `WITH CHECK` | `USING` + `WITH CHECK` | `USING` |

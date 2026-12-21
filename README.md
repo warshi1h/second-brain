@@ -2,7 +2,7 @@
 
 **An AI-powered personal knowledge management application for securely storing PDFs, writing and organizing Markdown notes, indexing both with 768-dimensional vector embeddings, running semantic search, and asking citation-backed questions through Retrieval-Augmented Generation (RAG).**
 
-> **Current Status (Task 012 Complete Locally - Stages 2A-2F):** Authentication, private PDF upload/extraction/chunking/embeddings, the complete Notes workspace (`Write`/`Split`/`Preview` Markdown editor, tags, pinning, debounced autosave with optimistic concurrency, and `POST /api/notes/[id]/embed` indexing), source-aware semantic search across PDFs and Notes, and Notes-aware grounded RAG chat with citations are implemented and verified locally. The Task 012 database migration ([`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql)) has **not yet been applied** to the remote Supabase project, so live end-to-end integration testing of Notes and unified PDF/Note retrieval remains **pending**. See [`CHANGELOG.md`](./CHANGELOG.md) for the chronological milestone history.
+> **Current Status (Task 012 Migration Deployed Remotely; Authenticated E2E Pending):** Authentication, private PDF upload/extraction/chunking/embeddings, the complete Notes workspace (`Write`/`Split`/`Preview` Markdown editor, tags, pinning, debounced autosave with optimistic concurrency, and `POST /api/notes/[id]/embed` indexing), source-aware semantic search across PDFs and Notes, and Notes-aware grounded RAG chat with citations are implemented and verified by local unit, SSR, mocked route-handler, TypeScript, ESLint, and production build checks. All six migrations—including [`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql)—are **applied remotely** on `rhvlyfxwwoshkpouqqbm`, and live unauthenticated security checks (`/api/health/supabase` `200`, API `401`, `/dashboard/notes` `307`) and Gemini API checks pass; **authenticated live E2E testing** remains **pending** an authenticated user/test account (`mailer_autoconfirm` is `false`). See [`CHANGELOG.md`](./CHANGELOG.md) for milestone history.
 
 ---
 
@@ -231,21 +231,22 @@ Migrations under [`supabase/migrations/`](./supabase/migrations):
 3. [`20261204101500_document_pages.sql`](./supabase/migrations/20261204101500_document_pages.sql) - `document_pages`, `processing_attempt_id`, and `replace_document_pages` RPC *(applied remotely)*.
 4. [`20261205100000_document_chunks_embedding_state.sql`](./supabase/migrations/20261205100000_document_chunks_embedding_state.sql) - `documents` embedding lifecycle columns, `document_chunk_staging`, claim/stage/fail/publish RPCs *(applied remotely)*.
 5. [`20261208123500_semantic_search_rpc.sql`](./supabase/migrations/20261208123500_semantic_search_rpc.sql) - Semantic search RPC `public.match_document_chunks` *(applied remotely)*.
-6. [`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql) - `public.notes`, `documents.source_type` & `documents.note_id`, lifecycle checks, Note CRUD/embedding RPCs, and extended 4-arg `match_document_chunks` *(**NOT yet applied remotely**)*.
+6. [`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql) - `public.notes`, `documents.source_type` & `documents.note_id`, lifecycle checks, Note CRUD/embedding RPCs, and extended 4-arg `match_document_chunks` *(applied remotely; verified via `supabase migration list` and `inspect db`)*.
 
-> **Important Pending Migration Notice:**
-> `supabase/migrations/20261212100000_notes_knowledge_management.sql` has **NOT yet been applied** to the remote Supabase project. Notes CRUD/indexing APIs, source-type isolation queries, and 4-argument `match_document_chunks` retrieval depend on this migration, so **live hosted testing of Notes and unified PDF/Note AI features is pending migration deployment**. Review changes before applying:
+> **Remote Migration & Live Verification Note:**
+> All six migrations are applied remotely (`pnpm exec supabase migration list --remote`), and live schema tables/indexes (`public.notes`, `documents_note_id_key`, `documents_user_source_type_created_idx`, `notes_user_pinned_updated_idx`, `notes_tags_gin_idx`) are present on `rhvlyfxwwoshkpouqqbm`. Keep local and remote state synced before pushing future migrations:
 >
 > ```powershell
+> pnpm exec supabase migration list --remote
 > pnpm exec supabase db push --dry-run --remote
-> pnpm exec supabase db push --remote
+> pnpm exec supabase db push --remote --yes
 > ```
 
 ---
 
 ## Current Limitations
 
-- **Pending Remote Task 012 Migration & Live Integration Testing:** Remote database deployment of `20261212100000_notes_knowledge_management.sql` is **pending**, so live end-to-end integration testing of `/dashboard/notes`, `/api/notes/*`, Note indexing, and unified PDF/Note search & RAG against hosted Supabase has **not yet been performed** (covered locally by unit, SSR, and mocked route-handler tests).
+- **Pending Authenticated Live Integration Testing (Task 012):** All 6 migrations are deployed remotely (`rhvlyfxwwoshkpouqqbm`) and unauthenticated security/health checks + Gemini connectivity pass live, while **authenticated** live E2E verification of `/dashboard/notes`, `/api/notes/*`, Note indexing, and unified PDF/Note search & RAG requires a confirmed user session (`mailer_autoconfirm` is `false`; covered locally by 69/69 unit, SSR, and mocked route-handler tests).
 - **Document & Note Processing Caps:** PDF extraction is bounded at `200` pages and `5 MiB` UTF-8 text; PDF and Note indexing are each capped at `500` chunks (`1,550` target / `1,800` max chars, `220`-char overlap). Notes embed in a single server request within a `45s` budget (`15` chunks/batch).
 - **No OCR for Scanned PDFs:** Only PDFs with selectable embedded text can be extracted.
 - **Synchronous RAG & Retrieval Calibration:** `POST /api/ai/ask` returns synchronous JSON responses, default similarity threshold (`0.45`) remains subject to calibration, and deleting or re-indexing a PDF or Note replaces/cascades chunk IDs referenced in historical `message_sources` rows.
@@ -265,10 +266,10 @@ Migrations under [`supabase/migrations/`](./supabase/migrations):
 - **Stage 2A:** PDF isolation and search contract - Completed.
 - **Stage 2B:** Notes foundation and embedding support - Completed.
 - **Stage 2C:** Notes CRUD service - Completed.
-- **Stage 2D:** Notes CRUD API - Completed locally (live end-to-end testing pending migration).
-- **Stage 2E:** Notes frontend (workspace, Markdown editor, tags, pinning, debounced autosave, optimistic concurrency) - Completed locally (automated unit & SSR tests passed; live end-to-end testing pending migration).
-- **Stage 2F:** Note indexing (`POST /api/notes/[id]/embed`), source-aware semantic search, and Note citations in RAG chat - Completed locally (automated unit, SSR & route tests passed; live end-to-end testing pending migration).
-- **Pending Deployment & E2E Verification:** Apply `20261212100000_notes_knowledge_management.sql` to Supabase and complete live end-to-end integration testing across Notes CRUD, Note indexing, and unified PDF/Note Search & RAG.
+- **Stage 2D:** Notes CRUD API - Completed locally; remote schema deployed (authenticated live E2E testing pending).
+- **Stage 2E:** Notes frontend (workspace, Markdown editor, tags, pinning, debounced autosave, optimistic concurrency) - Completed locally (automated unit & SSR tests passed; authenticated browser E2E testing pending).
+- **Stage 2F:** Note indexing (`POST /api/notes/[id]/embed`), source-aware semantic search, and Note citations in RAG chat - Completed locally (automated unit, SSR & route tests passed; authenticated live E2E testing pending).
+- **Deployment & E2E Verification:** `20261212100000_notes_knowledge_management.sql` applied remotely (`2026-12-21`); complete authenticated live E2E verification across Notes CRUD, Note indexing, and unified PDF/Note Search & RAG with a signed-in user session.
 
 ### Documented Future Improvements
 - OCR support for scanned/image-only PDFs.
