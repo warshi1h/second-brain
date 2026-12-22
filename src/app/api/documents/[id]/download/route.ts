@@ -16,7 +16,7 @@ export async function GET(
   if (!result.ok) {
     return NextResponse.json(
       { error: result.error },
-      { status: result.status },
+      { status: result.status, headers: { "Cache-Control": "no-store" } },
     );
   }
 
