@@ -440,6 +440,7 @@ test("NotesSidebar, NoteEditor, and DeleteNoteDialog render loading, empty, mark
   assert.match(editorHtml, /Retry index/);
   assert.match(editorHtml, /Heading One/);
   assert.match(editorHtml, /Val 1/);
+  assert.match(editorHtml, /200,000 bytes/);
 
   const previewHtml = renderToStaticMarkup(
     React.createElement(MarkdownRenderer, { content: unsafeMarkdown }),

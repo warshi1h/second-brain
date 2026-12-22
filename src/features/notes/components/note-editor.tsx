@@ -409,8 +409,8 @@ Use headings, **bold**, lists, tables, `code blocks`, and KaTeX math like $E = m
                   isOverContentLimit ? "font-medium text-rose-300" : "text-zinc-500"
                 }
               >
-                {contentBytes.toLocaleString()} /{" "}
-                {NOTE_CONTENT_MAX_BYTES.toLocaleString()} bytes
+                {contentBytes.toLocaleString("en-US")} /{" "}
+                {NOTE_CONTENT_MAX_BYTES.toLocaleString("en-US")} bytes
               </span>
             </div>
           </div>
