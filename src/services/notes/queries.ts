@@ -47,7 +47,7 @@ export interface NoteListResult {
 }
 
 export const NOTE_JOINED_SELECT_COLUMNS =
-  "id, user_id, document_id, title, content, tags, is_pinned, content_version, content_hash, created_at, updated_at, documents!inner(source_type, embedding_status, embedding_error, chunk_count, embedded_at)";
+  "id, user_id, document_id, title, content, tags, is_pinned, content_version, content_hash, created_at, updated_at, documents!notes_document_user_fkey!inner(source_type, embedding_status, embedding_error, chunk_count, embedded_at)";
 
 async function resolveNoteContext(
   providedContext?: AuthenticatedNoteContext | null,
@@ -92,7 +92,7 @@ export async function getUserNoteCount(options?: {
 
     const { count, error } = await context.supabase
       .from("notes")
-      .select("id, documents!inner(source_type)", {
+      .select("id, documents!notes_document_user_fkey!inner(source_type)", {
         count: "exact",
         head: true,
       })

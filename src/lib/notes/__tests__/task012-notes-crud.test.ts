@@ -593,7 +593,7 @@ test("deleteUserNote and auth/error boundaries enforce ownership, validation, an
     {
       method: "select",
       args: [
-        "id, documents!inner(source_type)",
+        "id, documents!notes_document_user_fkey!inner(source_type)",
         { count: "exact", head: true },
       ],
     },
