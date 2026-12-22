@@ -146,8 +146,8 @@ export function ChatWorkspace({
               <p className="text-[11px] text-zinc-500">
                 {indexedDocumentCount}{" "}
                 {indexedDocumentCount === 1
-                  ? "indexed PDF available"
-                  : "indexed PDFs available"}
+                  ? "indexed source available"
+                  : "indexed sources available"}
               </p>
             </div>
 

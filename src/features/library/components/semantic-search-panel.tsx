@@ -231,9 +231,14 @@ export function SemanticSearchPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-zinc-400">
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2">
+              <label
+                htmlFor="library-search-threshold"
+                className="inline-flex items-center gap-2"
+              >
                 <span>Precision</span>
                 <select
+                  id="library-search-threshold"
+                  name="matchThreshold"
                   aria-label="Similarity threshold"
                   value={matchThreshold}
                   onChange={(event) =>
@@ -249,9 +254,14 @@ export function SemanticSearchPanel({
                 </select>
               </label>
 
-              <label className="inline-flex items-center gap-2">
+              <label
+                htmlFor="library-search-count"
+                className="inline-flex items-center gap-2"
+              >
                 <span>Max results</span>
                 <select
+                  id="library-search-count"
+                  name="matchCount"
                   aria-label="Maximum results"
                   value={matchCount}
                   onChange={(event) =>
@@ -267,9 +277,14 @@ export function SemanticSearchPanel({
                 </select>
               </label>
 
-              <label className="inline-flex items-center gap-2">
+              <label
+                htmlFor="library-search-sources"
+                className="inline-flex items-center gap-2"
+              >
                 <span>Sources</span>
                 <select
+                  id="library-search-sources"
+                  name="sourceFilter"
                   aria-label="Source filter"
                   value={sourceFilter}
                   onChange={(event) =>

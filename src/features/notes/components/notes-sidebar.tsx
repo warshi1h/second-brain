@@ -148,9 +148,11 @@ export function NotesSidebar({
             <span>Pinned</span>
           </button>
 
-          <label className="min-w-0 flex-1">
+          <label htmlFor="notes-sidebar-tag-filter" className="min-w-0 flex-1">
             <span className="sr-only">Filter notes by tag</span>
             <select
+              id="notes-sidebar-tag-filter"
+              name="tagFilter"
               aria-label="Filter notes by tag"
               value={selectedTag ?? ""}
               onChange={(event) =>

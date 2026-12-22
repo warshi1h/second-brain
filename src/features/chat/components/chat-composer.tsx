@@ -121,8 +121,8 @@ export function ChatComposer({
             onKeyDown={handleKeyDown}
             placeholder={
               indexedDocumentCount > 0
-                ? "Ask a question about your PDFs... (Enter to send, Shift+Enter for newline)"
-                : "Ask a question (index PDFs in My Library for grounded answers)..."
+                ? "Ask a question about your PDFs and notes... (Enter to send, Shift+Enter for newline)"
+                : "Ask a question (index PDFs or notes for grounded answers)..."
             }
             className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60"
           />
@@ -131,11 +131,14 @@ export function ChatComposer({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
           <div className="flex flex-wrap items-center gap-3">
             <label
+              htmlFor="chat-retrieval-precision"
               className="inline-flex items-center gap-2"
               title="Minimum cosine similarity required for document chunks to be included as grounded sources."
             >
               <span>Retrieval precision</span>
               <select
+                id="chat-retrieval-precision"
+                name="matchThreshold"
                 aria-label="Retrieval precision"
                 disabled={isSending}
                 value={matchThreshold}

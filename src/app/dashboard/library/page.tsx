@@ -15,7 +15,7 @@ export default async function LibraryPage() {
     <div className="space-y-8">
       <DashboardHeader
         title="My Library"
-        description="Upload, view, download, and manage your private PDF knowledge library."
+        description="Upload, index, and search across your PDFs and indexed Markdown notes."
       />
 
       <LibraryWorkspace

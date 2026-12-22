@@ -190,6 +190,22 @@ export function NotesWorkspace({
         </button>
       </div>
 
+      {listError && !showMobileList ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200 lg:hidden"
+        >
+          <span>{listError}</span>
+          <button
+            type="button"
+            onClick={refreshList}
+            className="shrink-0 font-medium underline underline-offset-2 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
       <div className="grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">
         <div className={showMobileList ? "block" : "hidden lg:block"}>
           <NotesSidebar

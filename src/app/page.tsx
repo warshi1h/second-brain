@@ -71,7 +71,7 @@ export default function Home() {
         </section>
 
         <footer className="border-t border-zinc-200 pt-6 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-500">
-          Foundation initialized. Core features will be built incrementally.
+          Private PDF storage, Markdown notes, pgvector semantic search, and citation-backed AI chat.
         </footer>
       </div>
     </main>

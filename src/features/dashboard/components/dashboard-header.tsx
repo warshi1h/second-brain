@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SearchIcon } from "@/components/ui/icons";
 
 interface DashboardHeaderProps {
@@ -22,28 +23,19 @@ export function DashboardHeader({
 
       {showSearch ? (
         <div className="w-full sm:w-80">
-          <label htmlFor="workspace-search" className="sr-only">
-            Search workspace (visual preview only)
-          </label>
-          <div className="relative flex items-center">
-            <SearchIcon className="pointer-events-none absolute left-3 h-4 w-4 text-zinc-500" />
-            <input
-              id="workspace-search"
-              type="search"
-              disabled
-              readOnly
-              value=""
-              placeholder="Search notes & chats..."
-              aria-describedby="workspace-search-hint"
-              className="w-full cursor-not-allowed rounded-lg border border-zinc-800 bg-zinc-900/70 py-2 pl-9 pr-24 text-sm text-zinc-400 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
-            />
-            <span
-              id="workspace-search-hint"
-              className="pointer-events-none absolute right-2 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500"
-            >
-              Preview
+          <Link
+            href="/dashboard/library#semantic-search-heading"
+            aria-label="Open semantic search in My Library"
+            className="group flex w-full items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-sm text-zinc-400 transition-colors hover:border-indigo-500/40 hover:bg-zinc-900 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <SearchIcon className="h-4 w-4 shrink-0 text-zinc-500 transition-colors group-hover:text-indigo-400" />
+              <span className="truncate">Search PDFs &amp; notes...</span>
             </span>
-          </div>
+            <span className="shrink-0 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 group-hover:border-indigo-500/30 group-hover:text-indigo-300">
+              Library
+            </span>
+          </Link>
         </div>
       ) : null}
     </header>
