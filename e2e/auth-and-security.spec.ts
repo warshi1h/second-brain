@@ -93,6 +93,7 @@ test.describe("Public routes, auth redirects, and live API security guards", () 
       { method: "GET", path: "/api/documents" },
       { method: "POST", path: "/api/documents/prepare", data: "{malformed-json" },
       { method: "POST", path: `/api/documents/${TEST_UUID}/abort`, data: "{malformed-json" },
+      { method: "POST", path: `/api/documents/${TEST_UUID}/finalize` },
       { method: "POST", path: `/api/documents/${TEST_UUID}/embed`, data: "{malformed-json" },
       { method: "POST", path: `/api/documents/${TEST_UUID}/process` },
       { method: "GET", path: `/api/documents/${TEST_UUID}/download` },
@@ -116,21 +117,31 @@ test.describe("Public routes, auth redirects, and live API security guards", () 
         data: reqCase.data,
       });
       expect(res.status(), `${reqCase.method} ${reqCase.path}`).toBe(401);
-      if (
-        reqCase.path.startsWith("/api/notes") ||
-        reqCase.path.startsWith("/api/search") ||
-        reqCase.path.startsWith("/api/ai") ||
-        reqCase.path === "/api/documents" ||
-        reqCase.path === "/api/documents/prepare" ||
-        reqCase.path.endsWith("/abort") ||
-        reqCase.path.endsWith("/embed") ||
-        reqCase.path.endsWith("/process")
-      ) {
-        expect(
-          res.headers()["cache-control"],
-          `${reqCase.method} ${reqCase.path} Cache-Control`,
-        ).toBe("no-store");
-      }
+      expect(
+        res.headers()["cache-control"],
+        `${reqCase.method} ${reqCase.path} Cache-Control`,
+      ).toBe("no-store");
     }
+  });
+
+  test("public pages stay responsive at mobile 375x812 viewport without horizontal overflow", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 375, height: 812 },
+    });
+    const page = await context.newPage();
+
+    for (const route of ["/", "/login", "/signup"]) {
+      await page.goto(route);
+      const hasOverflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      );
+      expect(hasOverflow, `Horizontal overflow on ${route}`).toBe(false);
+    }
+
+    await context.close();
   });
 });
