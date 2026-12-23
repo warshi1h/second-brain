@@ -371,7 +371,7 @@ export function ChatMessageList({
                                         >
                                           {isNoteCitation ? "Note" : "PDF"}
                                         </span>
-                                        <span className="inline-flex items-center gap-1 truncate text-xs font-medium text-zinc-100">
+                                        <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-medium text-zinc-100">
                                           {isNoteCitation ? (
                                             <NotesIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                                           ) : (
@@ -489,7 +489,7 @@ export function ChatMessageList({
                   aria-label="Sending question"
                   className="flex flex-col items-end"
                 >
-                  <div className="w-full max-w-3xl rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3.5 text-zinc-100 sm:max-w-xl sm:p-4">
+                  <div className="w-full min-w-0 max-w-3xl rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3.5 text-zinc-100 sm:max-w-xl sm:p-4">
                     <div className="mb-1.5 text-[11px] font-semibold text-indigo-300">
                       You
                     </div>

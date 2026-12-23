@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { parseJsonObjectWithinLimit } from "@/lib/http/request-body";
 import { getAuthenticatedContext } from "@/services/documents/queries";
 import { searchUserDocuments } from "@/services/search/semantic-search";
 
@@ -14,6 +15,7 @@ interface SearchRequestBody {
 }
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
+const SEARCH_MAX_REQUEST_BODY_BYTES = 16_384;
 
 export async function POST(request: NextRequest) {
   const context = await getAuthenticatedContext();
@@ -27,31 +29,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: SearchRequestBody;
-  const rawBody = await request.text();
-
-  if (rawBody.trim().length === 0) {
+  const parsed = await parseJsonObjectWithinLimit(request, {
+    maxBytes: SEARCH_MAX_REQUEST_BODY_BYTES,
+  });
+  if (!parsed.ok) {
     return NextResponse.json(
-      { error: "Request body is required.", code: "INVALID_REQUEST" },
-      { status: 400, headers: NO_STORE_HEADERS },
+      { error: parsed.error, code: "INVALID_REQUEST" },
+      { status: parsed.status, headers: NO_STORE_HEADERS },
     );
   }
 
-  try {
-    const parsed: unknown = JSON.parse(rawBody);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return NextResponse.json(
-        { error: "Invalid request payload.", code: "INVALID_REQUEST" },
-        { status: 400, headers: NO_STORE_HEADERS },
-      );
-    }
-    body = parsed as SearchRequestBody;
-  } catch {
-    return NextResponse.json(
-      { error: "Malformed JSON request body.", code: "INVALID_REQUEST" },
-      { status: 400, headers: NO_STORE_HEADERS },
-    );
-  }
+  const body = parsed.data as SearchRequestBody;
 
   const result = await searchUserDocuments(
     {

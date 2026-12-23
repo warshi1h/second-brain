@@ -199,7 +199,8 @@ export function NoteEditor({
 
             <button
               type="button"
-              disabled={saveStatus === "saving" || isConflict}
+              disabled={isConflict}
+              aria-busy={saveStatus === "saving"}
               onClick={onSaveNow}
               className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
             >
@@ -374,7 +375,9 @@ export function NoteEditor({
         ) : null}
 
         {indexNotice ? (
-          <p className="text-[11px] text-zinc-400">{indexNotice}</p>
+          <p role="status" className="text-[11px] text-amber-300/90">
+            {indexNotice}
+          </p>
         ) : note.embeddingStatus === "failed" && note.embeddingError ? (
           <p className="text-[11px] text-rose-300">{note.embeddingError}</p>
         ) : null}
@@ -387,7 +390,7 @@ export function NoteEditor({
         }`}
       >
         {editorMode !== "preview" ? (
-          <div className="flex min-h-[22rem] flex-col p-4 sm:p-5">
+          <div className="flex min-h-[22rem] min-w-0 flex-col p-4 sm:p-5">
             <label htmlFor="note-markdown-editor" className="sr-only">
               Note Markdown content
             </label>

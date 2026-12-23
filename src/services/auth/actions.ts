@@ -32,7 +32,8 @@ async function getSafeOrigin(): Promise<string | null> {
   }
 
   const forwardedProto = headerStore.get("x-forwarded-proto");
-  const protocol = forwardedProto === "https" ? "https" : "http";
+  const primaryProto = forwardedProto?.split(",")[0]?.trim().toLowerCase();
+  const protocol = primaryProto === "https" ? "https" : "http";
 
   try {
     return new URL(`${protocol}://${host}`).origin;

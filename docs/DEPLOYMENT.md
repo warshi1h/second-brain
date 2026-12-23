@@ -28,7 +28,7 @@ Configured in [`vercel.json`](../vercel.json) and [`next.config.ts`](../next.con
 - **Serverless Function Timeouts**:
   - `maxDuration = 60` exported on `/api/documents/[id]/process`, `/api/documents/[id]/embed`, `/api/notes/[id]/embed`, and `/api/ai/ask`.
   - `maxDuration = 30` exported on `/api/search`.
-- **Security Headers** (`vercel.json`): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`.
+- **Security Headers** (`vercel.json`): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
 
 ---
 
@@ -42,6 +42,8 @@ Configure these in **Vercel Project Settings → Environment Variables** (Produc
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Client & Server | Yes | Supabase publishable/anon key (never use a service-role key). |
 | `GEMINI_API_KEY` | Server-only (`import "server-only"`) | Yes | Never prefix with `NEXT_PUBLIC_`. |
 | `GEMINI_CHAT_MODEL` | Server-only (`import "server-only"`) | Optional | Defaults to `gemini-3.8-flash` when omitted. |
+| `PDF_MAX_PAGES` | Server-only (`import "server-only"`) | Optional | Integer cap `<= 200` (defaults to `200`). |
+| `PDF_MAX_EXTRACTED_TEXT_BYTES` | Server-only (`import "server-only"`) | Optional | UTF-8 byte cap `<= 5242880` (defaults to `5242880`). |
 
 ---
 
@@ -59,8 +61,21 @@ In **Supabase Dashboard → Authentication → URL Configuration**, set:
 
 ---
 
-## 5. Post-Deployment Verification Checklist
+## 5. Pre-Deployment Checklist
+
+- [ ] `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm test`, and `pnpm build` succeed cleanly against current `main`.
+- [ ] All 6 migrations in `supabase/migrations/` are confirmed applied via `pnpm exec supabase migration list --remote`.
+- [ ] Required Vercel Environment Variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `GEMINI_API_KEY`) are configured in Production (and Preview if enabled), with zero `SUPABASE_SERVICE_ROLE_KEY` or `NEXT_PUBLIC_GEMINI_*` usage.
+- [ ] Supabase Auth **Site URL** and **Additional Redirect URLs** (`/auth/confirm`, `/login`) match the exact Vercel production domain.
+- [ ] Storage bucket `documents` remains private (`public = false`, 25 MiB limit, `application/pdf` only) with user-folder RLS intact.
+
+---
+
+## 6. Post-Deployment Verification Checklist
 
 1. Confirm `GET https://<domain>/api/health/supabase` returns HTTP `200` with `status: "ok"`.
 2. Confirm unauthenticated `GET /dashboard` redirects to `/login?next=%2Fdashboard` and unauthenticated `/api/notes`, `/api/documents`, `/api/search`, `/api/ai/ask` return `401` with `Cache-Control: no-store`.
 3. Sign up or sign in via `/login`, confirm email redirect via `/auth/confirm`, and verify authenticated workflows across PDF upload/extract/embed, `/dashboard/notes` CRUD + autosave + indexing, Library semantic search (`All` / `PDFs only` / `Notes only`), and AI Chat citations.
+4. **Cross-User Isolation Verification Procedure** (with two confirmed accounts **User A** and **User B**):
+   - Configure `E2E_TEST_EMAIL`, `E2E_TEST_PASSWORD` (User A) and `E2E_TEST_USER2_EMAIL`, `E2E_TEST_USER2_PASSWORD` (User B) in `.env.local` or shell env and run `pnpm test:e2e`.
+   - Automated coverage in `e2e/two-user-rls.spec.ts` creates disposable User A PDF (`docA`), note (`noteA`), and conversation (`convA`), then signs in as User B in an isolated browser context and verifies `404` responses, zero search matches, and zero direct Supabase DB/Storage access before User A cleans up.

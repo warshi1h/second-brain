@@ -1,8 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { readUtf8BodyWithinLimit } from "@/lib/http/request-body";
 import { abortOrFailDocumentUpload } from "@/services/documents/lifecycle";
 import { getAuthenticatedContext } from "@/services/documents/queries";
 
 export const dynamic = "force-dynamic";
+
+const DOCUMENT_CONTROL_BODY_LIMIT_BYTES = 16_384;
 
 export async function POST(
   request: NextRequest,
@@ -21,19 +24,32 @@ export async function POST(
   let reason: string | undefined;
   let removeRecord = false;
 
-  try {
-    const parsed: unknown = await request.json();
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const record = parsed as Record<string, unknown>;
-      if (typeof record.reason === "string") {
-        reason = record.reason;
+  const bodyRead = await readUtf8BodyWithinLimit(
+    request,
+    DOCUMENT_CONTROL_BODY_LIMIT_BYTES,
+  );
+  if (!bodyRead.ok) {
+    return NextResponse.json(
+      { error: bodyRead.error },
+      { status: bodyRead.status, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  if (bodyRead.text.trim().length > 0) {
+    try {
+      const parsed: unknown = JSON.parse(bodyRead.text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        if (typeof record.reason === "string") {
+          reason = record.reason;
+        }
+        if (typeof record.removeRecord === "boolean") {
+          removeRecord = record.removeRecord;
+        }
       }
-      if (typeof record.removeRecord === "boolean") {
-        removeRecord = record.removeRecord;
-      }
+    } catch {
+      // Optional JSON body; fall back to defaults.
     }
-  } catch {
-    // Optional JSON body; fall back to defaults.
   }
 
   const result = await abortOrFailDocumentUpload(id, {

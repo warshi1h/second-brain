@@ -64,9 +64,7 @@ async function downloadPdfBytesWithTimeout(
       .download(filePath);
 
     if (error || !data) {
-      throw new Error(
-        error?.message || "Could not download the PDF from private storage.",
-      );
+      throw new Error("Could not download the PDF from private storage.");
     }
 
     const buffer = await data.arrayBuffer();
@@ -306,7 +304,7 @@ export async function processUserDocument(
         };
       }
 
-      throw new Error(rpcMessage || "Failed to save extracted document pages.");
+      throw new Error("Failed to save extracted document pages.");
     }
 
     const { data: updatedDoc, error: updatedFetchError } = await supabase
@@ -352,9 +350,7 @@ export async function processUserDocument(
     }
 
     const fallbackMessage =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : "Unexpected error while extracting text from this PDF.";
+      "Unexpected error while extracting text from this PDF.";
 
     await markProcessingFailed(
       supabase,

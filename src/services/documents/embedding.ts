@@ -261,7 +261,9 @@ export async function embedUserDocument(
       return {
         ok: false,
         status: 409,
-        error: claimError.message || "Document embeddings are already being generated.",
+        error: isStaleAttemptRpcError(claimError.message)
+          ? "Embedding job was superseded by a newer request."
+          : "Document embeddings are already being generated.",
       };
     }
 
@@ -375,9 +377,7 @@ export async function embedUserDocument(
             error: "Embedding job was superseded by a newer request.",
           };
         }
-        throw new Error(
-          stageError.message || "Failed to persist staged embedding batch.",
-        );
+        throw new Error("Failed to persist staged embedding batch.");
       }
 
       processedInSlice += batchIndices.length;
@@ -427,9 +427,7 @@ export async function embedUserDocument(
           error: "Embedding job was superseded by a newer request.",
         };
       }
-      throw new Error(
-        publishError.message || "Failed to publish completed document chunks.",
-      );
+      throw new Error("Failed to publish completed document chunks.");
     }
 
     const publishedDoc = await fetchUpdatedDocument(supabase, user.id, documentId);
@@ -468,10 +466,7 @@ export async function embedUserDocument(
       };
     }
 
-    const message =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : "Unexpected error while generating document embeddings.";
+    const message = "Unexpected error while generating document embeddings.";
 
     await failAttemptSafe(supabase, documentId, activeAttemptId, message);
 

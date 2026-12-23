@@ -1,11 +1,12 @@
 import "server-only";
 
 import { NextResponse, type NextRequest } from "next/server";
-import { parseJsonObjectText } from "@/lib/chat/validation";
+import { parseJsonObjectWithinLimit } from "@/lib/http/request-body";
 import type { ChatServiceResult } from "@/services/ai/conversations";
 import type { ChatErrorCode } from "@/types/chat";
 
 export const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
+const CHAT_MAX_REQUEST_BODY_BYTES = 32_768;
 
 export function chatJsonError(
   status: number,
@@ -32,12 +33,13 @@ export async function parseJsonObjectBody(
   | { readonly ok: true; readonly data: Record<string, unknown> }
   | { readonly ok: false; readonly response: NextResponse }
 > {
-  const rawBody = await request.text();
-  const parsed = parseJsonObjectText(rawBody);
+  const parsed = await parseJsonObjectWithinLimit(request, {
+    maxBytes: CHAT_MAX_REQUEST_BODY_BYTES,
+  });
   if (!parsed.ok) {
     return {
       ok: false,
-      response: chatJsonError(400, "INVALID_REQUEST", parsed.error),
+      response: chatJsonError(parsed.status, "INVALID_REQUEST", parsed.error),
     };
   }
   return { ok: true, data: parsed.data };

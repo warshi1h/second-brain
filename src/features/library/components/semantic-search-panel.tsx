@@ -314,13 +314,15 @@ export function SemanticSearchPanel({
             className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200"
           >
             <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => search()}
-              className="shrink-0 font-medium text-rose-200 underline underline-offset-2 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-            >
-              Retry
-            </button>
+            {inputQuery.trim().length >= 2 ? (
+              <button
+                type="button"
+                onClick={() => search()}
+                className="shrink-0 font-medium text-rose-200 underline underline-offset-2 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              >
+                Retry
+              </button>
+            ) : null}
           </div>
         ) : null}
 
@@ -396,7 +398,7 @@ export function SemanticSearchPanel({
                 return (
                   <li
                     key={match.chunkId}
-                    className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3.5 sm:p-4"
+                    className="min-w-0 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950/80 p-3.5 sm:p-4"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0 space-y-1">

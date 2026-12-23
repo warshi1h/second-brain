@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
 
 const TEST_UUID = "11111111-1111-4111-8111-111111111111";
 
@@ -21,6 +22,7 @@ test.describe("Public routes, auth redirects, and live API security guards", () 
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
     await expect(page.getByRole("link", { name: /sign in/i }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: /create account/i }).first()).toBeVisible();
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -124,24 +126,60 @@ test.describe("Public routes, auth redirects, and live API security guards", () 
     }
   });
 
-  test("public pages stay responsive at mobile 375x812 viewport without horizontal overflow", async ({
+  test("public pages stay responsive across mobile (375x812) and tablet (768x1024) viewports without horizontal overflow", async ({
     browser,
   }) => {
-    const context = await browser.newContext({
-      viewport: { width: 375, height: 812 },
-    });
-    const page = await context.newPage();
+    for (const viewport of [
+      { width: 375, height: 812 },
+      { width: 768, height: 1024 },
+    ]) {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
 
-    for (const route of ["/", "/login", "/signup"]) {
-      await page.goto(route);
-      const hasOverflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth >
-          document.documentElement.clientWidth,
-      );
-      expect(hasOverflow, `Horizontal overflow on ${route}`).toBe(false);
+      for (const route of ["/", "/login", "/signup"]) {
+        await page.goto(route);
+        const hasOverflow = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth >
+            document.documentElement.clientWidth,
+        );
+        expect(
+          hasOverflow,
+          `Horizontal overflow on ${route} at ${viewport.width}x${viewport.height}`,
+        ).toBe(false);
+      }
+
+      await context.close();
+    }
+  });
+
+  test("live remote Supabase enforces anonymous RLS and privilege denial across tables and private Storage", async () => {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+    const supabaseAnonKey =
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+    expect(supabaseUrl).toBeTruthy();
+    expect(supabaseAnonKey).toBeTruthy();
+
+    const anonClient = createClient(supabaseUrl!, supabaseAnonKey!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    for (const table of [
+      "documents",
+      "document_pages",
+      "document_chunks",
+      "document_chunk_staging",
+      "notes",
+      "conversations",
+      "messages",
+      "message_sources",
+    ] as const) {
+      const { data, error } = await anonClient.from(table).select("id").limit(1);
+      expect(data ?? [], `Anonymous read should return no rows on ${table}`).toHaveLength(0);
+      expect(error, `Anonymous read should be denied on ${table}`).toBeTruthy();
     }
 
-    await context.close();
+    const storageList = await anonClient.storage.from("documents").list();
+    expect(storageList.data ?? []).toHaveLength(0);
   });
 });

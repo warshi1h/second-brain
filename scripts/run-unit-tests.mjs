@@ -6,6 +6,7 @@ const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const TEST_FILES = [
   "src/lib/documents/__tests__/task007-008-auth-pdf.test.ts",
   "src/lib/documents/__tests__/task009.test.ts",
+  "src/lib/documents/__tests__/task014-production-readiness.test.ts",
   "src/lib/search/__tests__/task010.test.ts",
   "src/lib/chat/__tests__/task011.test.ts",
   "src/lib/notes/__tests__/task012-notes-backend.test.ts",
