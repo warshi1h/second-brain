@@ -16,6 +16,7 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
   test("complete authenticated PDF upload/extract/embed, Storage persistence, Notes CRUD/autosave/indexing, unified search, mixed-source RAG, and cleanup", async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     const uniqueSuffix = Date.now().toString(36);
     const pdfAnchorP1 = `cobalt-lattice-${uniqueSuffix}`;
     const pdfAnchorP2 = `amber-merkle-${uniqueSuffix}`;
@@ -28,6 +29,10 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
     const pdfPath = path.join(fixtureDir, `e2e-paper-${uniqueSuffix}.pdf`);
     const invalidFilePath = path.join(fixtureDir, `invalid-${uniqueSuffix}.txt`);
     const fakePdfPath = path.join(fixtureDir, `corrupt-${uniqueSuffix}.pdf`);
+
+    let uploadedDocId: string | null = null;
+    let createdNoteId: string | null = null;
+    let createdConvId: string | null = null;
 
     try {
       fs.writeFileSync(
@@ -52,12 +57,13 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
 
       // Invalid extension rejected cleanly without creating records
       await fileInput.setInputFiles(invalidFilePath);
-      await expect(page.getByRole("alert")).toContainText(/only pdf files/i);
+      const alertBanner = page.locator('[role="alert"]:not(#__next-route-announcer__)');
+      await expect(alertBanner).toContainText(/only pdf files/i);
       await page.getByRole("button", { name: /dismiss error message/i }).click();
 
       // Fake .pdf missing %PDF- header rejected cleanly without creating records
       await fileInput.setInputFiles(fakePdfPath);
-      await expect(page.getByRole("alert")).toContainText(/%pdf- header/i);
+      await expect(alertBanner).toContainText(/%pdf- header/i);
       await page.getByRole("button", { name: /dismiss error message/i }).click();
 
       // Valid multi-page PDF upload through UI
@@ -91,6 +97,7 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
       );
       expect(matchingDocs).toHaveLength(1);
       const uploadedDoc = matchingDocs[0]!;
+      uploadedDocId = uploadedDoc.id;
       expect(uploadedDoc.status).toBe("ready");
       expect(uploadedDoc.embeddingStatus).toBe("ready");
       expect(uploadedDoc.pageCount).toBe(2);
@@ -109,40 +116,65 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
       // --- 2. Notes CRUD, Multi-Tag, Pinning, Autosave, and Indexing ---
       await page.goto("/dashboard/notes");
       await page.getByRole("button", { name: /new note/i }).first().click();
+      await expect(page).toHaveURL(/\/dashboard\/notes\?note=/);
+      createdNoteId = new URL(page.url()).searchParams.get("note");
 
-      await page.getByLabel("Note title").fill(noteTitle);
-      await page.getByLabel("Note Markdown content").fill(noteBody);
-      await page.getByRole("button", { name: /^Pin$/i }).click();
+      const noteEditor = page.getByRole("region", { name: "Note editor" });
+      await noteEditor.getByLabel("Note title").fill(noteTitle);
+      await noteEditor.getByLabel("Note Markdown content").fill(noteBody);
+      await noteEditor.getByRole("button", { name: /^Pin$/i }).click();
 
-      const tagInput = page.getByLabel("Add note tag");
+      const tagInput = noteEditor.getByLabel("Add note tag");
       await tagInput.fill(`e2e-${uniqueSuffix}, systems-check`);
       await tagInput.press("Enter");
 
-      await page.getByRole("button", { name: /save now/i }).click();
-      await expect(page.getByText(/Saved/i).first()).toBeVisible({ timeout: 15_000 });
+      await noteEditor.getByRole("button", { name: /save now/i }).click();
+      await expect(
+        noteEditor.getByText(/^Saved(?:\s*·.*)?$/i),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(
+        noteEditor.getByText(/^Indexed(?:\s*\(|$)/i),
+      ).toBeVisible({ timeout: 45_000 });
 
       await page.reload();
-      await expect(page.getByLabel("Note title")).toHaveValue(noteTitle);
-      await expect(page.getByText(/Indexed/i).first()).toBeVisible({ timeout: 45_000 });
+      await expect(noteEditor.getByLabel("Note title")).toHaveValue(noteTitle);
+      await expect(noteEditor.getByLabel("Note Markdown content")).toHaveValue(noteBody);
+      await expect(
+        noteEditor.getByRole("button", { name: /^Pinned$/i }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(noteEditor.getByText(`#e2e-${uniqueSuffix}`)).toBeVisible();
+      await expect(noteEditor.getByText("#systems-check")).toBeVisible();
+      await expect(
+        noteEditor.getByText(/^Indexed(?:\s*\(|$)/i),
+      ).toBeVisible({ timeout: 15_000 });
 
       // --- 3. Semantic Search: Notes Only, PDFs Only, & Combined ---
       await page.goto("/dashboard/library");
-      const sourceSelect = page.getByLabel("Source filter");
-      const searchInput = page.getByLabel(/search indexed pdf and note content/i);
-      const searchBtn = page.getByRole("button", { name: /^Search$/i });
+      const searchSection = page.locator(
+        'section[aria-labelledby="semantic-search-heading"]',
+      );
+      const sourceSelect = searchSection.getByLabel("Source filter");
+      const searchInput = searchSection.getByLabel(
+        /search indexed pdf and note content/i,
+      );
+      const searchBtn = searchSection.getByRole("button", { name: /^Search$/i });
 
       // Notes-only search finds Note
       await sourceSelect.selectOption("note");
       await searchInput.fill(noteAnchor);
       await searchBtn.click();
-      await expect(page.getByText(noteTitle).first()).toBeVisible({ timeout: 20_000 });
+      await expect(searchSection.getByText(noteTitle).first()).toBeVisible({
+        timeout: 20_000,
+      });
 
       // PDFs-only search finds Page 2 PDF token with Page 2 badge
       await sourceSelect.selectOption("pdf");
       await searchInput.fill(pdfAnchorP2);
       await searchBtn.click();
-      await expect(page.getByText(pdfTitle).first()).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByText(/Page 2/i).first()).toBeVisible();
+      await expect(searchSection.getByText(pdfTitle).first()).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(searchSection.getByText(/Page 2/i).first()).toBeVisible();
 
       // --- 4. RAG Chat: PDF citation, Note citation, & Page citation ---
       await page.goto("/dashboard/chat");
@@ -151,10 +183,19 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
         `Compare ${pdfTitle} secondary verification token (${pdfAnchorP2}) with ${noteTitle} consensus anchor (${noteAnchor}).`,
       );
       await composer.press("Enter");
-      await expect(page.getByText(pdfAnchorP2).first()).toBeVisible({ timeout: 45_000 });
-      await expect(page.getByText(noteAnchor).first()).toBeVisible();
-      await expect(page.getByText(/Cited sources/i).first()).toBeVisible();
-      await expect(page.getByText(/Page 2/i).first()).toBeVisible();
+      await expect(
+        page.getByText(/^Cited sources \(\d+\)$/i).first(),
+      ).toBeVisible({ timeout: 45_000 });
+      await expect(
+        page.getByRole("button", {
+          name: new RegExp(`Open ${pdfTitle} at page 2`, "i"),
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", {
+          name: new RegExp(`Open note ${noteTitle}`, "i"),
+        }),
+      ).toBeVisible();
 
       const conversationsRes = await page.request.get("/api/ai/conversations");
       const conversationsJson = (await conversationsRes.json()) as {
@@ -164,17 +205,24 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
         c.title.includes(pdfTitle),
       );
       if (createdConv) {
+        createdConvId = createdConv.id;
         const delConvRes = await page.request.delete(
           `/api/ai/conversations/${createdConv.id}`,
         );
         expect(delConvRes.status()).toBe(200);
+        createdConvId = null;
       }
 
       // --- 5. Cleanup created Note & PDF via UI and confirm DB/Storage removal ---
-      await page.goto("/dashboard/notes");
+      await page.goto(`/dashboard/notes?note=${encodeURIComponent(createdNoteId ?? "")}`);
       await page.getByRole("button", { name: new RegExp(`Delete ${noteTitle}`, "i") }).click();
       await page.getByRole("button", { name: /delete note/i }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
+      if (createdNoteId) {
+        const postDeleteNote = await page.request.get(`/api/notes/${createdNoteId}`);
+        expect(postDeleteNote.status()).toBe(404);
+        createdNoteId = null;
+      }
 
       await page.goto("/dashboard/library");
       await page.getByRole("button", { name: new RegExp(`Delete ${pdfTitle}`, "i") }).click();
@@ -186,8 +234,112 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
         `/api/documents/${uploadedDoc.id}/download`,
       );
       expect(postDeleteDownload.status()).toBe(404);
+      uploadedDocId = null;
+
+      // Confirm deleted sources are gone from semantic search as well
+      const [postDeletePdfSearch, postDeleteNoteSearch] = await Promise.all([
+        page.request.post("/api/search", {
+          data: { query: pdfAnchorP2, matchThreshold: 0.2 },
+        }),
+        page.request.post("/api/search", {
+          data: { query: noteAnchor, matchThreshold: 0.2 },
+        }),
+      ]);
+      expect(postDeletePdfSearch.status()).toBe(200);
+      expect(postDeleteNoteSearch.status()).toBe(200);
+      const pdfSearchJson = (await postDeletePdfSearch.json()) as {
+        matches: Array<{ documentId: string }>;
+      };
+      const noteSearchJson = (await postDeleteNoteSearch.json()) as {
+        matches: Array<{ documentId: string; documentTitle: string }>;
+      };
+      expect(
+        pdfSearchJson.matches.some((m) => m.documentId === uploadedDoc.id),
+      ).toBe(false);
+      expect(
+        noteSearchJson.matches.some((m) => m.documentTitle === noteTitle),
+      ).toBe(false);
     } finally {
+      if (createdConvId) {
+        await page.request
+          .delete(`/api/ai/conversations/${createdConvId}`)
+          .catch(() => undefined);
+      }
+      if (createdNoteId) {
+        await page.request
+          .delete(`/api/notes/${createdNoteId}`)
+          .catch(() => undefined);
+      }
+      if (uploadedDocId) {
+        await page.request
+          .delete(`/api/documents/${uploadedDocId}`)
+          .catch(() => undefined);
+      }
       fs.rmSync(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  test("authenticated dashboard routes render cleanly across mobile, tablet, and desktop viewports with zero runtime errors", async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+    });
+    const page = await context.newPage();
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+
+    page.on("console", (message) => {
+      if (message.type() === "error") {
+        consoleErrors.push(message.text());
+      }
+    });
+    page.on("pageerror", (error) => {
+      pageErrors.push(error.message);
+    });
+
+    try {
+      await page.goto("/login");
+      await page.getByLabel(/email/i).fill(TEST_EMAIL);
+      await page.getByLabel(/password/i).fill(TEST_PASSWORD);
+      await page.getByRole("button", { name: /sign in/i }).click();
+      await expect(page).toHaveURL(/\/dashboard/);
+
+      const routes = [
+        "/dashboard",
+        "/dashboard/library",
+        "/dashboard/notes",
+        "/dashboard/chat",
+        "/dashboard/settings",
+      ];
+      const viewports = [
+        { width: 1280, height: 800 },
+        { width: 768, height: 1024 },
+        { width: 375, height: 812 },
+      ];
+
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        for (const route of routes) {
+          await page.goto(route);
+          await expect(page.getByRole("main")).toBeVisible();
+          const hasOverflow = await page.evaluate(
+            () =>
+              document.documentElement.scrollWidth >
+              document.documentElement.clientWidth,
+          );
+          expect(
+            hasOverflow,
+            `Horizontal overflow on ${route} at ${viewport.width}x${viewport.height}`,
+          ).toBe(false);
+        }
+      }
+
+      expect(consoleErrors, "Unexpected browser console errors").toHaveLength(0);
+      expect(pageErrors, "Unexpected uncaught page errors").toHaveLength(0);
+    } finally {
+      await context.close();
     }
   });
 });

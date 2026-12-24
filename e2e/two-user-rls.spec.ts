@@ -25,6 +25,7 @@ test.describe("Two-User Supabase Database & Storage RLS Isolation (Requires Two 
   test("User B cannot read, download, search, chat against, modify, or delete User A resources across DB and Storage", async ({
     browser,
   }) => {
+    test.setTimeout(120_000);
     const suffix = Date.now().toString(36);
     const pdfSecretToken = `rls-pdf-secret-${suffix}`;
     const noteSecretToken = `rls-note-secret-${suffix}`;
@@ -49,6 +50,7 @@ test.describe("Two-User Supabase Database & Storage RLS Isolation (Requires Two 
     let createdDocId: string | null = null;
     let createdNoteId: string | null = null;
     let createdConvId: string | null = null;
+    let userBOwnNoteId: string | null = null;
 
     try {
       // --- 1. Authenticate User A and create disposable PDF, Note, and Chat ---
@@ -122,7 +124,7 @@ test.describe("Two-User Supabase Database & Storage RLS Isolation (Requires Two 
         false,
       );
 
-      for (const probe of [
+      const probes = [
         { method: "GET" as const, path: `/api/documents/${createdDocId}/download` },
         { method: "POST" as const, path: `/api/documents/${createdDocId}/process` },
         { method: "POST" as const, path: `/api/documents/${createdDocId}/embed`, data: {} },
@@ -142,15 +144,29 @@ test.describe("Two-User Supabase Database & Storage RLS Isolation (Requires Two 
           data: { title: "Cross-user rename" },
         },
         { method: "DELETE" as const, path: `/api/ai/conversations/${createdConvId}` },
-      ]) {
-        const resB = await pageB.request.fetch(probe.path, {
-          method: probe.method,
-          data: probe.data,
-        });
-        expect(resB.status(), `User B ${probe.method} ${probe.path}`).toBe(404);
+      ];
+      const probeResponses = await Promise.all(
+        probes.map(async (probe) => ({
+          probe,
+          res: await pageB.request.fetch(probe.path, {
+            method: probe.method,
+            data: probe.data,
+          }),
+        })),
+      );
+      for (const { probe, res } of probeResponses) {
+        expect(res.status(), `User B ${probe.method} ${probe.path}`).toBe(404);
       }
 
-      const listNotesB = await pageB.request.get("/api/notes");
+      const [listNotesB, ownNoteCreateB] = await Promise.all([
+        pageB.request.get("/api/notes"),
+        pageB.request.post("/api/notes", {
+          data: {
+            title: `User B Own Note ${suffix}`,
+            content: `User B owns this note (${suffix}).`,
+          },
+        }),
+      ]);
       expect(listNotesB.status()).toBe(200);
       const listNotesJsonB = (await listNotesB.json()) as {
         notes: Array<{ id: string }>;
@@ -159,10 +175,27 @@ test.describe("Two-User Supabase Database & Storage RLS Isolation (Requires Two 
         false,
       );
 
-      for (const secretQuery of [pdfSecretToken, noteSecretToken]) {
-        const searchB = await pageB.request.post("/api/search", {
-          data: { query: secretQuery, matchThreshold: 0.2 },
-        });
+      expect(ownNoteCreateB.status()).toBe(201);
+      const ownNoteJsonB = (await ownNoteCreateB.json()) as {
+        note: { id: string };
+      };
+      userBOwnNoteId = ownNoteJsonB.note.id;
+      const ownNoteReadB = await pageB.request.get(`/api/notes/${userBOwnNoteId}`);
+      expect(ownNoteReadB.status()).toBe(200);
+      const ownNoteDeleteB = await pageB.request.delete(
+        `/api/notes/${userBOwnNoteId}`,
+      );
+      expect(ownNoteDeleteB.status(), await ownNoteDeleteB.text()).toBe(200);
+      userBOwnNoteId = null;
+
+      const searchResultsB = await Promise.all(
+        [pdfSecretToken, noteSecretToken].map((secretQuery) =>
+          pageB.request.post("/api/search", {
+            data: { query: secretQuery, matchThreshold: 0.2 },
+          }),
+        ),
+      );
+      for (const searchB of searchResultsB) {
         expect(searchB.status()).toBe(200);
         const searchJsonB = (await searchB.json()) as {
           totalMatches: number;
@@ -267,6 +300,11 @@ test.describe("Two-User Supabase Database & Storage RLS Isolation (Requires Two 
       if (createdDocId) {
         await pageA.request
           .delete(`/api/documents/${createdDocId}`)
+          .catch(() => undefined);
+      }
+      if (userBOwnNoteId) {
+        await pageB.request
+          .delete(`/api/notes/${userBOwnNoteId}`)
           .catch(() => undefined);
       }
 
