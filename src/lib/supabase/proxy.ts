@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { sanitizeNextPath } from "@/lib/auth/redirect";
+import { isRecoverySessionPending } from "@/lib/auth/recovery";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 
 function redirectWithCookies(
@@ -59,20 +60,33 @@ export async function updateSession(request: NextRequest) {
 
   const { data, error } = await supabase.auth.getClaims();
   const isAuthenticated = !error && Boolean(data?.claims);
+  const isRecoveryPending =
+    isAuthenticated &&
+    isRecoverySessionPending(request.cookies.getAll(), data?.claims);
 
-  if (!isServerAction && !isAuthenticated && isDashboardRoute) {
-    const loginUrl = new URL("/login", request.url);
-    const nextTarget = sanitizeNextPath(
-      `${pathname}${request.nextUrl.search}`,
-      "/dashboard",
-    );
-    loginUrl.searchParams.set("next", nextTarget);
-    return redirectWithCookies(loginUrl, supabaseResponse);
+  if (!isServerAction && isDashboardRoute) {
+    if (!isAuthenticated) {
+      const loginUrl = new URL("/login", request.url);
+      const nextTarget = sanitizeNextPath(
+        `${pathname}${request.nextUrl.search}`,
+        "/dashboard",
+      );
+      loginUrl.searchParams.set("next", nextTarget);
+      return redirectWithCookies(loginUrl, supabaseResponse);
+    }
+
+    // Recovery sessions are strictly scoped to password reset and must not
+    // grant direct access to the dashboard workspace.
+    if (isRecoveryPending) {
+      const resetUrl = new URL("/reset-password", request.url);
+      return redirectWithCookies(resetUrl, supabaseResponse);
+    }
   }
 
   if (
     !isServerAction &&
     isAuthenticated &&
+    !isRecoveryPending &&
     isAuthRoute &&
     !hasSessionExpiredNotice
   ) {

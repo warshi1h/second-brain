@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { DashboardShell } from "@/features/dashboard/components/dashboard-shell";
+import { isRecoverySessionPending } from "@/lib/auth/recovery";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,14 +21,21 @@ export default async function DashboardLayout({
     redirect("/login?error=unconfigured");
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  const [cookieStore, supabase] = await Promise.all([cookies(), createClient()]);
+  const [{ data: claimsData, error: claimsError }, { data: { user }, error }] =
+    await Promise.all([supabase.auth.getClaims(), supabase.auth.getUser()]);
 
   if (error || !user) {
     redirect("/login?error=session_expired");
+  }
+
+  if (
+    isRecoverySessionPending(
+      cookieStore.getAll(),
+      !claimsError ? claimsData?.claims : null,
+    )
+  ) {
+    redirect("/reset-password");
   }
 
   return (

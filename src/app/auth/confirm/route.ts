@@ -1,6 +1,10 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  RECOVERY_COOKIE_MAX_AGE_SECONDS,
+  RECOVERY_SESSION_COOKIE_NAME,
+} from "@/lib/auth/recovery";
 import { sanitizeNextPath } from "@/lib/auth/redirect";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 
@@ -22,15 +26,19 @@ export async function GET(request: NextRequest) {
   const tokenHash = searchParams.get("token_hash");
   const rawType = searchParams.get("type");
   const code = searchParams.get("code");
-  const nextPath = sanitizeNextPath(searchParams.get("next"), "/dashboard");
+  const isRecoveryFlow = rawType === "recovery";
+  const nextPath = isRecoveryFlow
+    ? "/reset-password"
+    : sanitizeNextPath(searchParams.get("next"), "/dashboard");
 
-  const errorUrl = new URL("/login", request.url);
-  errorUrl.searchParams.set("error", "confirmation_failed");
+  const errorUrl = isRecoveryFlow
+    ? new URL("/reset-password?error=recovery_expired", request.url)
+    : new URL("/login?error=confirmation_failed", request.url);
 
   const env = getSupabaseEnv();
   if (!env) {
-    errorUrl.searchParams.set("error", "unconfigured");
-    return NextResponse.redirect(errorUrl);
+    const unconfiguredUrl = new URL("/login?error=unconfigured", request.url);
+    return NextResponse.redirect(unconfiguredUrl);
   }
 
   const pendingCookies: Array<{
@@ -72,6 +80,16 @@ export async function GET(request: NextRequest) {
   pendingCookies.forEach(({ name, value, options }) => {
     response.cookies.set(name, value, options);
   });
+
+  if (isRecoveryFlow) {
+    response.cookies.set(RECOVERY_SESSION_COOKIE_NAME, "1", {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: RECOVERY_COOKIE_MAX_AGE_SECONDS,
+      secure: process.env.NODE_ENV === "production",
+    });
+  }
 
   return response;
 }

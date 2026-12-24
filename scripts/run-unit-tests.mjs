@@ -4,6 +4,7 @@ import path from "node:path";
 const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 
 const TEST_FILES = [
+  "src/lib/auth/__tests__/task017-password-recovery.test.ts",
   "src/lib/documents/__tests__/task007-008-auth-pdf.test.ts",
   "src/lib/documents/__tests__/task009.test.ts",
   "src/lib/documents/__tests__/task014-production-readiness.test.ts",

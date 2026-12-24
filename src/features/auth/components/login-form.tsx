@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { ResendConfirmationPanel } from "@/features/auth/components/resend-confirmation-panel";
 import { signInAction } from "@/services/auth/actions";
@@ -65,12 +66,20 @@ export function LoginForm({
         </div>
 
         <div className="space-y-1.5">
-          <label
-            htmlFor="login-password"
-            className="block text-sm font-medium text-zinc-200"
-          >
-            Password
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="login-password"
+              className="block text-sm font-medium text-zinc-200"
+            >
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="rounded text-xs font-medium text-indigo-400 transition-colors hover:text-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="login-password"
             name="password"

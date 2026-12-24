@@ -182,4 +182,50 @@ test.describe("Public routes, auth redirects, and live API security guards", () 
     const storageList = await anonClient.storage.from("documents").list();
     expect(storageList.data ?? []).toHaveLength(0);
   });
+
+  test("password recovery UX handles forgot-password navigation, recovery fragment routing, and invalid/expired reset tokens safely", async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await page.goto("/login");
+    await page.getByRole("link", { name: /forgot password/i }).click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/reset your password/i);
+    await page.getByLabel(/email/i).fill("invalid-email");
+    await page.getByRole("button", { name: /send reset link/i }).click();
+    await expect(page.getByText(/enter a valid email address/i)).toBeVisible();
+
+    // Simulate Supabase redirecting implicit recovery hash to landing `/`
+    await page.goto(
+      "/#access_token=untrusted_dummy_token&refresh_token=untrusted_dummy_refresh&type=recovery",
+    );
+    await expect(page).toHaveURL(/\/reset-password$/);
+    const scrubbedUrl = await page.evaluate(() => ({
+      hash: window.location.hash,
+      search: window.location.search,
+    }));
+    expect(scrubbedUrl).toEqual({ hash: "", search: "" });
+
+    // Untrusted recovery tokens are rejected safely (never silently authenticating)
+    await expect(
+      page.locator('[role="alert"]:not(#__next-route-announcer__)'),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByRole("link", { name: /request new reset link/i }),
+    ).toBeVisible();
+
+    // Visiting /reset-password directly without tokens shows missing/expired message
+    await page.goto("/reset-password");
+    await expect(
+      page.locator('[role="alert"]:not(#__next-route-announcer__)'),
+    ).toBeVisible({ timeout: 10_000 });
+
+    // Confirm recovery session is never treated as a valid /dashboard login
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/login\?next=%2Fdashboard/);
+
+    expect(pageErrors).toEqual([]);
+  });
 });

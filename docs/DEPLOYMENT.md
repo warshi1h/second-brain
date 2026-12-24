@@ -47,17 +47,31 @@ Configure these in **Vercel Project Settings → Environment Variables** (Produc
 
 ---
 
-## 4. Supabase Authentication Redirect URLs
+## 4. Supabase Authentication Redirect URLs & Recovery Email Template
 
 In **Supabase Dashboard → Authentication → URL Configuration**, set:
 
-- **Site URL**: `https://<your-production-domain>`
+- **Site URL**:
+  - Local development: `http://localhost:3000`
+  - Production: `https://<your-production-domain>`
 - **Additional Redirect URLs**:
+  - `http://localhost:3000/auth/confirm`
+  - `http://localhost:3000/reset-password`
   - `https://<your-production-domain>/auth/confirm`
+  - `https://<your-production-domain>/reset-password`
   - `https://<your-production-domain>/login`
-  - *(Optional for Vercel Previews)* `https://*-<your-vercel-scope>.vercel.app/auth/confirm`
+  - *(Optional for Vercel Previews)* `https://*-<your-vercel-scope>.vercel.app/auth/confirm` and `https://*-<your-vercel-scope>.vercel.app/reset-password`
 
-`signUpAction` and `resendConfirmationAction` in [`src/services/auth/actions.ts`](../src/services/auth/actions.ts) resolve `emailRedirectTo` from the validated `origin` / `x-forwarded-host` + `x-forwarded-proto` headers to `<origin>/auth/confirm?next=/dashboard`.
+`signUpAction` and `resendConfirmationAction` resolve `emailRedirectTo` to `<origin>/auth/confirm?next=/dashboard`, and `requestPasswordRecoveryAction` in [`src/services/auth/actions.ts`](../src/services/auth/actions.ts) resolves `redirectTo` from the validated `origin` / `x-forwarded-host` + `x-forwarded-proto` headers to `<origin>/reset-password`.
+
+### Password Recovery Email Template
+- **Recommended (`token_hash` / server-verified flow, works across browsers & devices)**:
+  In **Supabase Dashboard → Authentication → Emails → Reset Password**, set the reset link to:
+  ```html
+  <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password">Reset Password</a>
+  ```
+- **Default implicit fragment fallback (`{{ .ConfirmationURL }}`)**:
+  If Supabase redirects to `<origin>/#access_token=...&type=recovery` (Site URL) or `<origin>/reset-password#access_token=...&type=recovery`, the app forwards `/` recovery hashes to `/reset-password`, establishes the single-use recovery session client-side via `setSession()`, blocks `/dashboard` access until password update completes, and signs out cleanly after `auth.updateUser()`.
 
 ---
 

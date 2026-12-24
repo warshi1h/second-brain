@@ -1,8 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import {
+  mapRecoveryAuthError,
+  RECOVERY_SESSION_COOKIE_NAME,
+} from "@/lib/auth/recovery";
 import { sanitizeNextPath } from "@/lib/auth/redirect";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -173,6 +177,13 @@ export async function signInAction(
     };
   }
 
+  try {
+    const cookieStore = await cookies();
+    cookieStore.delete(RECOVERY_SESSION_COOKIE_NAME);
+  } catch {
+    // Ignore when cookies cannot be modified outside request context.
+  }
+
   revalidatePath("/", "layout");
   redirect(nextPath);
 }
@@ -332,10 +343,96 @@ export async function resendConfirmationAction(
   };
 }
 
+export async function requestPasswordRecoveryAction(
+  _prevState: AuthActionState,
+  formData: FormData,
+): Promise<AuthActionState> {
+  if (!getSupabaseEnv()) {
+    return {
+      status: "error",
+      message:
+        "Authentication is not configured. Please check your Supabase environment variables.",
+    };
+  }
+
+  const rawEmail = formData.get("email");
+  const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+
+  if (!EMAIL_PATTERN.test(email)) {
+    return {
+      status: "error",
+      email,
+      message: "Please fix the highlighted fields.",
+      fieldErrors: {
+        email: "Enter a valid email address.",
+      },
+    };
+  }
+
+  const origin = await getSafeOrigin();
+  const redirectTo = origin ? `${origin}/reset-password` : undefined;
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    email,
+    redirectTo ? { redirectTo } : undefined,
+  );
+
+  if (error) {
+    if (isRateLimitError(error.message, error.status, error.code)) {
+      return {
+        status: "error",
+        email,
+        message: mapRecoveryAuthError(error).message,
+      };
+    }
+
+    if (typeof error.status === "number" && error.status >= 500) {
+      return {
+        status: "error",
+        email,
+        message:
+          "Unable to process your reset request right now. Please try again shortly.",
+      };
+    }
+  }
+
+  // Always return a neutral confirmation message so account existence is never leaked.
+  return {
+    status: "success",
+    email,
+    message:
+      "If an account exists for that email address, a password reset link has been sent. Check your inbox and spam folder.",
+  };
+}
+
+export async function completeRecoverySignOutAction(): Promise<void> {
+  if (getSupabaseEnv()) {
+    const supabase = await createClient();
+    await supabase.auth.signOut();
+  }
+
+  try {
+    const cookieStore = await cookies();
+    cookieStore.delete(RECOVERY_SESSION_COOKIE_NAME);
+  } catch {
+    // Ignore when cookies cannot be cleared outside a mutable request.
+  }
+
+  revalidatePath("/", "layout");
+}
+
 export async function signOutAction(): Promise<void> {
   if (getSupabaseEnv()) {
     const supabase = await createClient();
     await supabase.auth.signOut();
+  }
+
+  try {
+    const cookieStore = await cookies();
+    cookieStore.delete(RECOVERY_SESSION_COOKIE_NAME);
+  } catch {
+    // Ignore outside request context.
   }
 
   revalidatePath("/", "layout");

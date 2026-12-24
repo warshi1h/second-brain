@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RecoveryHashRedirect } from "@/features/auth/components/recovery-hash-redirect";
 
 const PILLARS = [
   {
@@ -21,6 +22,7 @@ const PILLARS = [
 export default function Home() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-950 px-6 py-16 text-zinc-100">
+      <RecoveryHashRedirect />
       <div className="w-full max-w-3xl space-y-10">
         <header className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

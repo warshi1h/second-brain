@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { hasRecoverySessionCookie } from "@/lib/auth/recovery";
 import { createClient } from "@/lib/supabase/server";
 import type {
   DocumentRecord,
@@ -73,6 +75,15 @@ export function mapDocumentRow(row: DocumentRow): DocumentRecord {
 }
 
 export async function getAuthenticatedContext() {
+  try {
+    const cookieStore = await cookies();
+    if (hasRecoverySessionCookie(cookieStore.getAll())) {
+      return null;
+    }
+  } catch {
+    // Ignore when called outside a cookie-backed request context.
+  }
+
   const supabase = await createClient();
   const {
     data: { user },

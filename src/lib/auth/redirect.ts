@@ -1,4 +1,9 @@
-const AUTH_ENTRY_PATHS = new Set(["/login", "/signup"]);
+const AUTH_ENTRY_PATHS = new Set([
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+]);
 
 export function sanitizeNextPath(
   next: string | null | undefined,
