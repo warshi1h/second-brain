@@ -1,99 +1,125 @@
 # Second Brain
 
-**An AI-powered personal knowledge management application for securely storing PDFs, writing and organizing Markdown notes, indexing both with 768-dimensional vector embeddings, running semantic search, and asking citation-backed questions through Retrieval-Augmented Generation (RAG).**
+**An AI-powered personal knowledge management application for securely storing PDFs, authoring Markdown notes, indexing knowledge with 768-dimensional vector embeddings, running unified semantic search, and asking citation-backed questions through Retrieval-Augmented Generation (RAG).**
 
-> **Current Status (Task 012 Migration Deployed Remotely; Authenticated E2E Pending):** Authentication, private PDF upload/extraction/chunking/embeddings, the complete Notes workspace (`Write`/`Split`/`Preview` Markdown editor, tags, pinning, debounced autosave with optimistic concurrency, and `POST /api/notes/[id]/embed` indexing), source-aware semantic search across PDFs and Notes, and Notes-aware grounded RAG chat with citations are implemented and verified by local unit, SSR, mocked route-handler, TypeScript, ESLint, and production build checks. All six migrations—including [`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql)—are **applied remotely** on `rhvlyfxwwoshkpouqqbm`, and live unauthenticated security checks (`/api/health/supabase` `200`, API `401`, `/dashboard/notes` `307`) and Gemini API checks pass; **authenticated live E2E testing** remains **pending** an authenticated user/test account (`mailer_autoconfirm` is `false`). See [`CHANGELOG.md`](./CHANGELOG.md) for milestone history.
+> **Deployment Status:** Deployed to production on **Vercel** (`https://<your-vercel-domain>` — configure with your live Vercel URL) with all six schema, storage, search, and notes migrations applied to **Supabase**. Final manual **Supabase Auth URL configuration** (production Site URL, redirect allowlist, and optional password recovery email template for the live domain) is tracked in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md).
 
 ---
 
 ## Table of Contents
 
-- [Implemented Features](#implemented-features)
+- [Features](#features)
+- [Screenshots](#screenshots)
 - [Technology Stack](#technology-stack)
 - [Architecture](#architecture)
 - [Repository Structure](#repository-structure)
-- [Installation and Local Development](#installation-and-local-development)
-- [Database Setup](#database-setup)
-- [Current Limitations](#current-limitations)
-- [Project Roadmap](#project-roadmap)
-- [Development Workflow](#development-workflow)
+- [Getting Started](#getting-started)
+- [Database and Security](#database-and-security)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Roadmap](#roadmap)
+- [License](#license)
 
 ---
 
-## Implemented Features
+## Features
 
-| Area | Status | Details |
-|---|---|---|
-| **Authentication & Protected Dashboard** | Implemented | Email/password signup, login, email confirmation (`/auth/confirm`), sign-out, SSR session refresh (`src/proxy.ts`), and `supabase.auth.getUser()` checks across dashboard routes and API handlers. |
-| **PDF Storage & Library** | Implemented | Private Supabase Storage (`documents` bucket) with `.pdf` / `application/pdf` validation, `25 MiB` limit, `%PDF-` magic-byte checks, `60s` signed upload/download URLs, cascading deletion, and `source_type = 'pdf'` isolation. |
-| **PDF Text Extraction & Chunking** | Implemented | Server-only `unpdf` page extraction (`200` pages max, `5 MiB` UTF-8 text cap) into `document_pages`, plus deterministic page-bounded recursive chunking (`1,550` target / `1,800` max chars, `220`-char overlap, `500` chunks max). |
-| **PDF Embeddings** | Implemented | Resumable, staged 768-dimensional `gemini-embedding-2` generation via `POST /api/documents/[id]/embed`, writing batches to `document_chunk_staging` with atomic publication to `document_chunks` and HNSW vector indexing. |
-| **Notes Workspace & Markdown Editor** | Implemented (Stage 2E) | `/dashboard/notes` workspace integrated into dashboard navigation and overview stats, supporting create/open/edit/delete with confirmation, pinning, tag management (`<= 20` tags), search/tag/pinned filters, pagination, `Write` / `Split` / `Preview` modes via shared `MarkdownRenderer`, debounced autosave (`800ms`) with `expectedContentVersion` conflict recovery (`409`), and post-save automatic indexing (`1,400ms`). |
-| **Notes CRUD & Indexing APIs** | Implemented (Stages 2C-2D, 2F) | Authenticated `/api/notes`, `/api/notes/[id]`, and `/api/notes/[id]/embed` routes (`512 KiB` body limit, `Cache-Control: no-store`, strict validation), Markdown-preserving chunking, and fenced `claim_note_embedding` -> `gemini-embedding-2` -> `publish_note_chunks` indexing with retry and stale-attempt protection. |
-| **Source-Aware Semantic Search** | Implemented (Task 010 + Stage 2F) | Authenticated `POST /api/search` and Library search panel supporting `All`, `PDFs only`, and `Notes only` filtering via `sourceTypes`, returning `sourceType` / `noteId`, cosine similarity scores, `#page=N` links for PDFs, and `/dashboard/notes?note=...` links for Notes. |
-| **Notes-Aware RAG Chat with Citations** | Implemented (Task 011 + Stage 2F) | Grounded Q&A (`POST /api/ai/ask`) via `gemini-3.8-flash` (overridable via `GEMINI_CHAT_MODEL`) over retrieved PDF and Note passages, deterministic zero-match fallback, persisted `conversations` / `messages` / `message_sources`, XSS-safe Markdown + KaTeX + highlight.js rendering, distinct `PDF` (`Open PDF`) and `Note` (`Open note`) citations, and graceful unavailable-source handling. |
+| Capability | Summary |
+|---|---|
+| **Authentication & Password Recovery** | Email/password signup, login, email confirmation (`/auth/confirm`), password recovery request (`/forgot-password`), token-scrubbed reset page (`/reset-password`), strict recovery-session isolation, and SSR route protection (`src/proxy.ts`). |
+| **Private PDF Storage & Library** | Upload `.pdf` files (`application/pdf`, `<= 25 MiB`) directly to private Supabase Storage (`documents` bucket) via signed upload URLs, validated server-side with `%PDF-` magic-byte checks, `60s` signed view/download URLs, and cascading deletes. |
+| **PDF Text Extraction** | Server-side per-page extraction via `unpdf` (capped at `200` pages and `5 MiB` UTF-8 text) stored atomically in `public.document_pages` via `replace_document_pages`. |
+| **Chunking & Gemini Embeddings** | Deterministic page-bounded recursive chunking (`1,550` target / `1,800` max chars, `220`-char overlap, `500` chunks max) embedded into 768-dimensional normalized `gemini-embedding-2` vectors and published atomically into `document_chunks` with cosine HNSW indexing. |
+| **Markdown Notes Workspace** | Dedicated `/dashboard/notes` workspace featuring `Write` / `Split` / `Preview` editing rendered with a shared XSS-safe `MarkdownRenderer` (`react-markdown`, `remark-gfm`, `remark-math`, KaTeX math, `highlight.js` code highlighting with copy button). |
+| **Tags, Pinning & Filtering** | Pin notes to the top of the sidebar, manage up to `20` deduplicated lowercase tags per note (`<= 32` chars each), search literally across titles/content, filter by tag or pinned status, and paginate results. |
+| **Autosave & Automatic Indexing** | Debounced autosave (`800ms`) with `expectedContentVersion` optimistic concurrency (`409` conflict resolution UI), metadata-only edit preservation, and `1,400ms` post-save embedding via `POST /api/notes/[id]/embed`. |
+| **Unified Semantic Search** | Authenticated `POST /api/search` and Library search panel supporting `All`, `PDFs only`, and `Notes only` source filtering with cosine similarity scores, `#page=N` PDF links, and direct `/dashboard/notes?note=...` links. |
+| **Gemini-Powered RAG Chat** | Grounded Q&A (`/dashboard/chat`, `POST /api/ai/ask`) powered by `gemini-3.8-flash` (overridable via `GEMINI_CHAT_MODEL`), persistent conversation history (`conversations`, `messages`), expandable Markdown answers, and deterministic zero-match fallback without calling Gemini. |
+| **Source-Grounded Citations** | Each assistant answer records ranked `message_sources` linking directly to cited PDF pages (`Open PDF at page N`) and Markdown Notes (`Open note`), with graceful labels if a historical source is later deleted or re-indexed. |
+| **Supabase RLS Data Isolation** | Per-user ownership enforced across every database table, composite foreign key, RPC function, and private Storage path so users cannot view, search, chat against, modify, or delete another user's data. |
+
+---
+
+## Screenshots
+
+Screenshots for the production deployment can be captured from `/dashboard`, `/dashboard/library`, `/dashboard/notes`, and `/dashboard/chat` and placed under a docs media folder when added:
+
+- **Dashboard Overview** — `[Placeholder: Workspace summary metrics, recent PDFs, and quick navigation]`
+- **Library & Semantic Search** — `[Placeholder: Private PDF uploader, extraction/embedding status cards, and source-filtered search results]`
+- **Notes Workspace** — `[Placeholder: Sidebar filters, Split Markdown/KaTeX editor, tags/pinning controls, and indexing badge]`
+- **AI Assistant (RAG Chat)** — `[Placeholder: Conversation sidebar, Markdown/LaTeX answer, and PDF/Note source citation cards]`
 
 ---
 
 ## Technology Stack
 
-Versions below reflect [`package.json`](./package.json):
+Verified against [`package.json`](./package.json) and [`supabase/config.jsonc`](./supabase/config.jsonc):
 
 | Layer | Technology | Version |
 |---|---|---|
-| **Framework & Routing** | Next.js (App Router, Turbopack) | `^16.4.6` |
+| **Framework** | Next.js (App Router, Turbopack) | `^16.4.6` |
 | **UI Library** | React & React DOM | `^19.3.1` |
 | **Language** | TypeScript (strict mode, `noUncheckedIndexedAccess`) | `^6.0.3` |
-| **Styling** | Tailwind CSS & PostCSS plugin | `^4.3.5` |
-| **Auth & Database** | `@supabase/ssr`, `@supabase/supabase-js`, Supabase Auth, PostgreSQL, `pgvector` (`vector(768)` + HNSW), Supabase Storage | `^0.12.7` / `^2.120.0` |
-| **PDF Extraction** | `unpdf` (Node.js runtime) | `^2.2.3` |
-| **AI & Embeddings** | `@google/genai` (`gemini-embedding-2`, `gemini-3.8-flash`) | `^3.7.0` |
+| **Styling** | Tailwind CSS (`@tailwindcss/postcss`) | `^4.3.5` |
+| **Auth, DB & Storage** | Supabase Auth, PostgreSQL 17, `pgvector` (`extensions.vector(768)` + HNSW), Supabase Storage, `@supabase/ssr` (`^0.12.7`), `@supabase/supabase-js` (`^2.120.0`) | Listed per package |
+| **AI & Embeddings** | Google Gemini API via `@google/genai` (`gemini-embedding-2`, `gemini-3.8-flash`) | `^3.7.0` |
+| **PDF Parsing** | `unpdf` (configured in `serverExternalPackages`) | `^2.2.3` |
 | **Markdown, Math & Code** | `react-markdown` (`^10.1.0`), `remark-gfm` (`^4.0.1`), `remark-math` (`^6.0.0`), `rehype-katex` (`^7.0.1`), `katex` (`^0.19.1`), `rehype-highlight` (`^7.0.2`), `highlight.js` (`^11.12.0`) | Listed per package |
-| **Linting & CLI Tooling** | ESLint (`^10.16.0`), `eslint-config-next` (`^16.4.6`), Supabase CLI (`^3.4.0`), `pnpm` | Listed per package |
+| **Testing & Tooling** | `@playwright/test` (`^1.66.1`), Node.js test suites (`pnpm exec jiti`), ESLint (`^10.16.0`), `eslint-config-next` (`^16.4.6`), Supabase CLI (`^3.4.0`), `pnpm` | Listed per package |
 
 ---
 
 ## Architecture
 
-Second Brain separates Next.js App Router entry points, feature-scoped UI modules, neutral shared UI primitives, server-side domain services, infrastructure libraries, and PostgreSQL RLS boundaries.
+Second Brain separates Next.js App Router pages and API handlers, domain-scoped React features, neutral UI primitives, server-side orchestration services, pure validation/chunking libraries, and PostgreSQL RLS policies.
 
 ```mermaid
 flowchart TD
-    Auth["Supabase Auth + SSR Proxy (src/proxy.ts)"] --> App["Protected Dashboard & API Routes"]
+    Auth["Supabase Auth + SSR Proxy (src/proxy.ts)"] --> Guard{"Authenticated & Not Recovery-Only?"}
+    Guard -->|"Yes"| Workspace["Protected Dashboard Pages & /api/* Routes"]
+    Guard -->|"No (Unauthenticated)"| Login["/login"]
+    Guard -->|"Recovery Session"| Reset["/reset-password"]
 
-    subgraph PDFs["PDF Ingestion Pipeline"]
-        Upload["Signed Storage XHR PUT"] --> Finalize["POST /api/documents/[id]/finalize (%PDF- check)"]
-        Finalize --> Process["POST /api/documents/[id]/process (unpdf -> document_pages)"]
-        Process --> PdfEmbed["POST /api/documents/[id]/embed (chunk -> countTokens -> gemini-embedding-2)"]
-        PdfEmbed --> PdfPub["document_chunk_staging -> publish -> document_chunks (HNSW)"]
-    end
-
-    subgraph Notes["Markdown Notes Pipeline"]
-        NotesUi["/dashboard/notes (Debounced Autosave + Live Preview)"] --> NotesCrud["/api/notes & /api/notes/[id] (content_version fencing)"]
-        NotesUi --> NoteEmbed["POST /api/notes/[id]/embed (chunkNoteContent -> claim_note_embedding)"]
-        NoteEmbed --> NotePub["gemini-embedding-2 -> publish_note_chunks -> document_chunks (HNSW)"]
+    subgraph Ingestion["PDF & Notes Indexing Pipelines"]
+        PdfUpload["Private PDF Signed Upload -> Finalize (%PDF-) -> Process (unpdf)"] --> PdfChunks["Stage Batches -> gemini-embedding-2 (768d) -> Publish"]
+        NotesCrud["/dashboard/notes (800ms Autosave + Version Check)"] --> NoteEmbed["POST /api/notes/[id]/embed -> gemini-embedding-2 (768d)"]
+        PdfChunks --> VectorStore[("public.document_chunks (HNSW vector_cosine_ops)")]
+        NoteEmbed --> VectorStore
     end
 
     subgraph Retrieval["Unified Search & Grounded RAG"]
-        Query["POST /api/search or POST /api/ai/ask"] --> QEmbed["gemini-embedding-2 Query Vector (768d)"]
-        QEmbed --> Match["match_document_chunks RPC (PDFs + Notes + RLS)"]
-        Match -->|"Search"| SearchOut["Ranked Chunks -> #page=N or /dashboard/notes?note=..."]
-        Match -->|"RAG (>0 matches)"| Gen["gemini-3.8-flash Grounded Answer"]
-        Match -->|"RAG (0 matches)"| Fallback["Deterministic Insufficient-Evidence Fallback"]
-        Gen --> Persist["Persist conversations, messages, message_sources"]
-        Fallback --> Persist
+        Workspace --> Query["POST /api/search or POST /api/ai/ask"]
+        Query --> QueryEmbed["gemini-embedding-2 Query Vector"]
+        QueryEmbed --> Rpc["public.match_document_chunks (RLS + source_type Filter)"]
+        VectorStore --> Rpc
+        Rpc -->|"Search"| Results["Ranked Matches (#page=N or /dashboard/notes?note=...)"]
+        Rpc -->|"RAG (>0 matches)"| GeminiGen["gemini-3.8-flash Grounded Answer"]
+        Rpc -->|"RAG (0 matches)"| Fallback["Deterministic Insufficient-Evidence Fallback"]
+        GeminiGen --> History[("conversations, messages, message_sources")]
+        Fallback --> History
     end
 ```
 
-### Architectural Boundaries
+### Layer Breakdown
 
-- **App Router & API Routes (`src/app/`)**: Server Components render initial authenticated state for `/dashboard`, `/dashboard/library`, `/dashboard/notes`, `/dashboard/chat`, and `/dashboard/settings`, while Route Handlers under `src/app/api/` enforce `getAuthenticatedContext()` and `Cache-Control: no-store`.
-- **Neutral Shared UI (`src/components/ui/`)**: Houses domain-agnostic icons, empty states, and the shared `MarkdownRenderer` (`react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex`, `rehype-highlight` with `skipHtml` and strict URL sanitization) reused by both AI Chat and the Notes live preview.
-- **Feature Modules (`src/features/`)**: Organized by domain (`auth/`, `dashboard/`, `library/`, `notes/`, `chat/`) with client hooks handling `AbortController` cancellation, request sequencing, and optimistic concurrency.
-- **Services & Pure Libs (`src/services/`, `src/lib/`)**: Domain services orchestrate Supabase and Gemini operations (`documents/`, `notes/`, `search/`, `ai/`, `auth/`), while `src/lib/` isolates validation, recursive chunking, RPC mapping, retry/error classification, and unit tests.
-- **Supabase RLS & Security**: All routes and services run under cookie-scoped user credentials (`@supabase/ssr`), RLS policies, and `SECURITY INVOKER` SQL functions (`SET search_path = ''`), keeping `GEMINI_API_KEY` and `GEMINI_CHAT_MODEL` strictly behind `import "server-only"`.
+- **Frontend & App Router (`src/app/`, `src/features/`, `src/components/ui/`)**:
+  - Server Components load initial state for `/dashboard`, `/dashboard/library`, `/dashboard/notes`, `/dashboard/chat`, and `/dashboard/settings`.
+  - Feature modules under `src/features/` isolate client components and hooks (`AbortController` request cancellation, serialized autosave, and stale-response prevention).
+  - Shared primitives under `src/components/ui/` provide reusable components including `MarkdownRenderer` with `skipHtml` and `sanitizeMarkdownLinkHref()`.
+- **Authentication & Session Management (`src/proxy.ts`, `src/lib/supabase/`, `src/app/auth/confirm/`, `src/services/auth/`)**:
+  - `src/proxy.ts` delegates to `updateSession()`, refreshing cookies via `supabase.auth.getClaims()` and gating `/dashboard*` and auth routes.
+  - Password recovery supports both PKCE/OTP token-hash links via `/auth/confirm` and URL hash fragment fallback routed cleanly to `/reset-password`.
+- **Server-Side APIs & Services (`src/app/api/`, `src/services/`)**:
+  - Authenticated Node.js Route Handlers validate session identity first, enforce request size limits (`512 KiB` on Note writes, bounded JSON bodies elsewhere), and return `Cache-Control: no-store` on API responses.
+  - Domain services under `src/services/` (`auth`, `documents`, `notes`, `search`, `ai`) coordinate Supabase RPCs, Storage signed URLs, and Gemini calls.
+- **PDF & Notes Processing (`src/lib/pdf/`, `src/lib/documents/`, `src/lib/notes/`, `src/lib/gemini/`)**:
+  - PDFs use a staged pipeline (`document_pages` -> `document_chunk_staging` -> `document_chunks`) with attempt fencing (`processing_attempt_id`, `embedding_attempt_id`) and stale-lock recovery after 3 minutes.
+  - Markdown Notes preserve paragraph, single-line, and sentence boundaries in `chunkNoteContent()`, fence indexing by `(attempt_id, content_version, content_hash)`, and preserve existing chunks/embeddings on metadata-only edits (`tags`, `isPinned`).
+- **Semantic Retrieval & RAG Generation (`src/services/search/`, `src/services/ai/`, `src/lib/chat/`)**:
+  - `searchUserDocuments()` embeds the query with prefix `task: search result | query: <query>` and invokes `public.match_document_chunks`.
+  - `askRagQuestion()` retrieves up to 10 passages (`matchCount`), returns a deterministic fallback when zero matches qualify, and persists user/assistant turns plus `message_sources` only after answer generation succeeds.
 
-Further specifications live in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md), [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md), [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md), and [`CHANGELOG.md`](./CHANGELOG.md).
+Additional technical documentation: [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md) · [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md) · [`docs/PROJECT_SPEC.md`](./docs/PROJECT_SPEC.md) · [`CHANGELOG.md`](./CHANGELOG.md).
 
 ---
 
@@ -101,63 +127,41 @@ Further specifications live in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md),
 
 ```text
 .
-├── dev-log/                            # Development and live testing logs
-├── docs/                               # Architecture, DB schema, API contract, and project specs
+├── dev-log/                        # Development and testing logs
+├── docs/                           # Architecture, schema, API contract, deployment, and spec docs
+├── e2e/                            # Playwright E2E specs (auth/security, workflows, two-user RLS)
+├── scripts/
+│   └── run-unit-tests.mjs          # Runner executing all 12 unit/integration test suites via jiti
 ├── src/
-│   ├── app/
-│   │   ├── api/
-│   │   │   ├── ai/
-│   │   │   │   ├── ask/                # POST /api/ai/ask (grounded RAG Q&A across PDFs & Notes)
-│   │   │   │   └── conversations/      # GET list; GET/PATCH/DELETE /api/ai/conversations/[id]
-│   │   │   ├── documents/              # prepare, finalize, abort, download, process, embed, delete
-│   │   │   ├── health/supabase/        # GET /api/health/supabase
-│   │   │   ├── notes/                  # GET/POST /api/notes; GET/PATCH/DELETE /api/notes/[id]; POST /embed
-│   │   │   └── search/                 # POST /api/search (PDFs, Notes, or both)
-│   │   ├── auth/confirm/               # Email confirmation handler
-│   │   ├── dashboard/                  # Overview, library, notes, chat, and settings pages
-│   │   └── login/ & signup/            # Authentication pages
-│   ├── components/ui/                  # Shared icons, empty states, and shared MarkdownRenderer
-│   ├── features/
-│   │   ├── auth/                       # Login, signup, sign-out, resend confirmation
-│   │   ├── chat/                       # Chat workspace, history sidebar, PDF/Note citation cards
-│   │   ├── dashboard/                  # Navigation shell, summary stats, quick actions, recent PDFs
-│   │   ├── library/                    # PDF dropzone, embed client, source-aware semantic search panel
-│   │   └── notes/                      # Notes workspace, sidebar, Markdown editor, tags, autosave, indexing hooks
-│   ├── lib/
-│   │   ├── auth/                       # Redirect helpers
-│   │   ├── chat/                       # Prompt builders, persistence mappers, Markdown/math sanitizer, tests
-│   │   ├── documents/                  # Validation, recursive chunker, PDF URL, staging helpers, tests
-│   │   ├── gemini/                     # Server-only env, retry/error classification, embeddings, generation
-│   │   ├── notes/                      # Validation, Markdown chunker, HTTP bounds, UI state, RPC helpers, tests
-│   │   ├── pdf/                        # Server-only unpdf text extraction
-│   │   ├── search/                     # Search validation, source-type filters, RPC mapping, tests
-│   │   └── supabase/                   # Browser, server, proxy clients and env helpers
-│   ├── services/
-│   │   ├── ai/                         # Conversations and RAG chat services
-│   │   ├── auth/                       # Auth Server Actions
-│   │   ├── documents/                  # PDF queries, storage lifecycle, extraction, embedding
-│   │   ├── notes/                      # Notes CRUD service (queries.ts) & embedding service (embedding.ts)
-│   │   └── search/                     # Semantic search service
-│   ├── types/                          # Shared TypeScript interfaces
-│   └── proxy.ts                        # Next.js 16 SSR session refresh and route guard
-└── supabase/
-    └── migrations/                     # PostgreSQL schema, storage, RLS, and RPC migrations
+│   ├── app/                        # App Router pages, layouts, /auth/confirm, and /api/* handlers
+│   ├── components/ui/              # Shared icons, empty states, and MarkdownRenderer
+│   ├── features/                   # Domain UI modules (auth, chat, dashboard, library, notes)
+│   ├── lib/                        # Supabase/Gemini clients, validation, chunkers, RPC mappers, tests
+│   ├── services/                   # Server Actions and backend domain services
+│   ├── types/                      # Shared TypeScript domain contracts
+│   └── proxy.ts                    # Next.js 16 session refresh and route guard
+├── supabase/
+│   ├── config.jsonc                # Supabase CLI project configuration
+│   └── migrations/                 # PostgreSQL schema, storage, RLS, and RPC SQL migrations
+├── next.config.ts                  # Marks unpdf as an external server package
+├── playwright.config.ts            # Playwright configuration (next start on port 3198)
+└── vercel.json                     # Vercel build config and global security response headers
 ```
 
 ---
 
-## Installation and Local Development
+## Getting Started
 
-Commands below use **Windows PowerShell**.
+All commands below use **Windows PowerShell**.
 
 ### 1. Prerequisites
 
-- **Node.js** (v20+ or v24+ recommended)
+- **Node.js** (v20+ recommended; verified locally on Node v24)
 - **pnpm**
-- A **Supabase** project (Auth, PostgreSQL with `pgvector`, Storage)
-- A **Google Gemini API key**
+- **Supabase** project with PostgreSQL (`pgvector` extension enabled), Auth, and Storage
+- **Google Gemini API** key with access to `gemini-embedding-2` and `gemini-3.8-flash`
 
-### 2. Clone and Install Dependencies
+### 2. Clone & Install Dependencies
 
 ```powershell
 git clone https://github.com/warshi1h/second-brain.git
@@ -165,121 +169,113 @@ Set-Location second-brain
 pnpm install
 ```
 
-### 3. Configure `.env.local`
+### 3. Environment Variables
 
-Copy [`.env.example`](./.env.example) to `.env.local`:
+Copy [`.env.example`](./.env.example) to `.env.local` and supply your own credentials (never commit `.env.local`):
 
 ```powershell
 Copy-Item .env.example .env.local
 ```
 
-Populate `.env.local` with your own credentials (never commit `.env.local` or expose secrets):
-
-| Variable | Required | Exposure | Purpose |
+| Variable | Required | Scope | Purpose |
 |---|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Client & Server | Your Supabase project URL (`http://` or `https://`). |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Client & Server | Your Supabase publishable / anon key. |
-| `GEMINI_API_KEY` | Yes (for AI/embeddings) | Server-only (`import "server-only"`) | Google Gemini API key used for `gemini-embedding-2` and chat generation. |
-| `GEMINI_CHAT_MODEL` | Optional | Server-only (`import "server-only"`) | Optional chat generation model override; defaults to `gemini-3.8-flash` when unset. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Client & Server | Supabase project URL (`https://<project-ref>.supabase.co`). |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Client & Server | Supabase publishable/anon key (never use a service-role key). |
+| `GEMINI_API_KEY` | Yes | Server-only | Google Gemini API key for embeddings and RAG chat generation. |
+| `GEMINI_CHAT_MODEL` | Optional | Server-only | Chat model override (defaults to `gemini-3.8-flash`). |
+| `PDF_MAX_PAGES` | Optional | Server-only | Extraction page ceiling (`<= 200`, defaults to `200`). |
+| `PDF_MAX_EXTRACTED_TEXT_BYTES` | Optional | Server-only | Extraction UTF-8 byte ceiling (`<= 5242880`, defaults to `5242880`). |
 
-### 4. Start the Development Server
+### 4. Supabase Configuration & Database Migrations
+
+1. Link your local workspace and push all six migrations under [`supabase/migrations/`](./supabase/migrations):
+
+```powershell
+pnpm exec supabase login
+pnpm exec supabase link --project-ref YOUR_PROJECT_REF
+pnpm exec supabase db push --dry-run --remote
+pnpm exec supabase db push --remote --yes
+```
+
+Applied migration order:
+1. `20261202055825_initial_schema.sql` — Core tables, cosine HNSW index, RLS, and table grants.
+2. `20261202120500_storage_documents_bucket.sql` — Private `documents` bucket and Storage RLS policies.
+3. `20261204101500_document_pages.sql` — `document_pages` and `replace_document_pages` RPC.
+4. `20261205100000_document_chunks_embedding_state.sql` — Staged PDF chunk embedding tables and RPCs.
+5. `20261208123500_semantic_search_rpc.sql` — Vector search RPC `public.match_document_chunks`.
+6. `20261212100000_notes_knowledge_management.sql` — `public.notes`, `documents.source_type`/`note_id`, Note RPCs, and source-filtered search.
+
+2. In **Supabase Dashboard → Authentication → URL Configuration**, add `http://localhost:3000` as the local Site URL and allow `http://localhost:3000/auth/confirm` and `http://localhost:3000/reset-password` under **Additional Redirect URLs**.
+
+### 5. Run the Development Server
 
 ```powershell
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000).
 
-### 5. Lint, TypeScript, Build, and Automated Tests
+---
+
+## Database and Security
+
+- **User Ownership & RLS**: Row-Level Security is enabled on all eight application tables (`documents`, `notes`, `document_pages`, `document_chunk_staging`, `document_chunks`, `conversations`, `messages`, `message_sources`) using `(SELECT auth.uid()) = user_id` policies for `authenticated` users only (`anon` and `PUBLIC` grants revoked). Composite foreign keys (`(document_id, user_id)`, `(note_id, user_id)`, `(message_id, user_id)`) prevent cross-user association even at the relational level. All database RPCs use `SECURITY INVOKER` with `SET search_path = ''`.
+- **Private Storage**: Uploaded PDFs reside in the private `documents` bucket (`public = false`, `25 MiB` max, `application/pdf` only) keyed at `<user_id>/<document_id>/<filename>.pdf`, with `SELECT` / `INSERT` / `DELETE` RLS policies restricted to the user's top-level folder and no `UPDATE` policy.
+- **Authenticated API Access**: Route Handlers under [`src/app/api/`](./src/app/api) validate user sessions via `getAuthenticatedContext()` before reading request payloads or querying the database, return `401` + `Cache-Control: no-store` on unauthenticated calls, return `404` on inaccessible/cross-user IDs, and withhold raw SQL details and stack traces.
+- **Recovery Session Isolation**: Password-reset sessions verified via `/auth/confirm?type=recovery` or `/reset-password` set an `httpOnly` `sb_recovery_only` cookie and/or carry the `recovery` AMR claim. Both [`src/lib/supabase/proxy.ts`](./src/lib/supabase/proxy.ts) and [`src/app/dashboard/layout.tsx`](./src/app/dashboard/layout.tsx) redirect recovery sessions away from `/dashboard*`, while `getAuthenticatedContext()` rejects recovery sessions from `/api/*` endpoints until password update signs out cleanly.
+- **Server-Side Gemini Credentials**: [`src/lib/gemini/`](./src/lib/gemini) and server embedding/RAG services are guarded with `import "server-only"`, keeping `GEMINI_API_KEY` and `GEMINI_CHAT_MODEL` strictly on the server without `NEXT_PUBLIC_` exposure.
+
+---
+
+## Testing
+
+### Test & Quality Commands
 
 ```powershell
-pnpm lint
-pnpm exec tsc --noEmit
-pnpm build
+pnpm test                   # Run all 12 unit & integration test suites via jiti
+pnpm lint                   # Run ESLint across the repository
+pnpm exec tsc --noEmit      # Run TypeScript strict type checking
+pnpm build                  # Build Next.js production bundle
+pnpm test:e2e               # Run Playwright browser suite against `next start -p 3198`
 ```
 
-Run all local `jiti` test suites:
+> **Optional E2E Credentials:** Tests in [`e2e/auth-and-security.spec.ts`](./e2e/auth-and-security.spec.ts) run against public routes, redirects, recovery UX, and live anonymous RLS without user credentials. [`e2e/authenticated-workflows.spec.ts`](./e2e/authenticated-workflows.spec.ts) and [`e2e/two-user-rls.spec.ts`](./e2e/two-user-rls.spec.ts) read `E2E_TEST_EMAIL` / `E2E_TEST_PASSWORD` and `E2E_TEST_USER2_EMAIL` / `E2E_TEST_USER2_PASSWORD` from `.env.local` or the shell environment and skip gracefully if unconfigured.
 
-```powershell
-pnpm exec jiti src/lib/documents/__tests__/task009.test.ts
-pnpm exec jiti src/lib/search/__tests__/task010.test.ts
-pnpm exec jiti src/lib/chat/__tests__/task011.test.ts
-pnpm exec jiti src/lib/notes/__tests__/task012-notes-backend.test.ts
-pnpm exec jiti src/lib/notes/__tests__/task012-notes-crud.test.ts
-pnpm exec jiti src/lib/notes/__tests__/task012-notes-api.test.ts
-pnpm exec jiti src/lib/notes/__tests__/task012-notes-ui.test.ts
-pnpm exec jiti src/lib/notes/__tests__/task012-notes-embedding.test.ts
-```
+### Latest Completed Verification Run
 
-> **Windows Note:** Inside restricted Windows sandboxes, `pnpm build` with Turbopack may fail creating an NTFS junction for `unpdf` (`os error 5`); running `pnpm build` in a normal local PowerShell terminal succeeds.
+The counts below reflect the results observed during the **Task 018** verification pass prior to finalizing documentation updates (not an automated guarantee for subsequent edits):
 
----
-
-## Database Setup
-
-Link the local workspace to your Supabase project:
-
-```powershell
-pnpm exec supabase login
-pnpm exec supabase link --project-ref YOUR_PROJECT_REF
-```
-
-Migrations under [`supabase/migrations/`](./supabase/migrations):
-
-1. [`20261202055825_initial_schema.sql`](./supabase/migrations/20261202055825_initial_schema.sql) - Core tables (`documents`, `document_chunks`, `conversations`, `messages`, `message_sources`), cosine HNSW index, RLS policies, and grants *(applied remotely)*.
-2. [`20261202120500_storage_documents_bucket.sql`](./supabase/migrations/20261202120500_storage_documents_bucket.sql) - Private `documents` Storage bucket and user-scoped storage policies *(applied remotely)*.
-3. [`20261204101500_document_pages.sql`](./supabase/migrations/20261204101500_document_pages.sql) - `document_pages`, `processing_attempt_id`, and `replace_document_pages` RPC *(applied remotely)*.
-4. [`20261205100000_document_chunks_embedding_state.sql`](./supabase/migrations/20261205100000_document_chunks_embedding_state.sql) - `documents` embedding lifecycle columns, `document_chunk_staging`, claim/stage/fail/publish RPCs *(applied remotely)*.
-5. [`20261208123500_semantic_search_rpc.sql`](./supabase/migrations/20261208123500_semantic_search_rpc.sql) - Semantic search RPC `public.match_document_chunks` *(applied remotely)*.
-6. [`20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql) - `public.notes`, `documents.source_type` & `documents.note_id`, lifecycle checks, Note CRUD/embedding RPCs, and extended 4-arg `match_document_chunks` *(applied remotely; verified via `supabase migration list` and `inspect db`)*.
-
-> **Remote Migration & Live Verification Note:**
-> All six migrations are applied remotely (`pnpm exec supabase migration list --remote`), and live schema tables/indexes (`public.notes`, `documents_note_id_key`, `documents_user_source_type_created_idx`, `notes_user_pinned_updated_idx`, `notes_tags_gin_idx`) are present on `rhvlyfxwwoshkpouqqbm`. Keep local and remote state synced before pushing future migrations:
->
-> ```powershell
-> pnpm exec supabase migration list --remote
-> pnpm exec supabase db push --dry-run --remote
-> pnpm exec supabase db push --remote --yes
-> ```
+| Check | Command | Observed Result | Scope & Notes |
+|---|---|---|---|
+| **Unit & Integration** | `pnpm test` | **90 / 90 passed** (12 suites, 0 failed, 0 skipped) | Covers auth/recovery isolation, PDF validation/chunking/embedding, search RPC/API mapping, RAG/Markdown sanitizer, Notes validation/CRUD/API/UI/embedding, and request body bounds. |
+| **ESLint** | `pnpm lint` | **Passed** (0 errors) | Full repository lint check. |
+| **TypeScript** | `pnpm exec tsc --noEmit` | **Passed** (0 errors) | Strict type checking across `src/` and `e2e/`. |
+| **End-to-End (Live)** | `pnpm test:e2e` | **11 / 11 passed** (0 failed, 0 skipped) | Ran outside the Windows sandbox against live Supabase + Gemini: public/recovery/anonymous-RLS guards (`8/8`), full authenticated PDF/Notes/Search/RAG/cleanup + responsive dashboard viewports (`2/2`), and two-user DB/Storage/API/search isolation (`1/1`). Live Supabase recovery email inbox delivery requires a real inbox outside Playwright. |
+| **Production Build** | `pnpm build` | **Passed** (outside Windows sandbox) | Built all App Router pages, dynamic API routes, and Proxy (`next build` inside a restricted Windows sandbox hits a Turbopack `unpdf` NTFS junction `os error 5` restriction). |
 
 ---
 
-## Current Limitations
+## Deployment
 
-- **Pending Authenticated Live Integration Testing (Task 012):** All 6 migrations are deployed remotely (`rhvlyfxwwoshkpouqqbm`) and unauthenticated security/health checks + Gemini connectivity pass live, while **authenticated** live E2E verification of `/dashboard/notes`, `/api/notes/*`, Note indexing, and unified PDF/Note search & RAG requires a confirmed user session (`mailer_autoconfirm` is `false`; covered locally by 69/69 unit, SSR, and mocked route-handler tests).
-- **Document & Note Processing Caps:** PDF extraction is bounded at `200` pages and `5 MiB` UTF-8 text; PDF and Note indexing are each capped at `500` chunks (`1,550` target / `1,800` max chars, `220`-char overlap). Notes embed in a single server request within a `45s` budget (`15` chunks/batch).
-- **No OCR for Scanned PDFs:** Only PDFs with selectable embedded text can be extracted.
-- **Synchronous RAG & Retrieval Calibration:** `POST /api/ai/ask` returns synchronous JSON responses, default similarity threshold (`0.45`) remains subject to calibration, and deleting or re-indexing a PDF or Note replaces/cascades chunk IDs referenced in historical `message_sources` rows.
-- **Cancellation & Upstream Diagnostics:** Browser abort cancels UI waiting without rolling back already-submitted Postgres RPC writes; sanitized server logging tracks occasional upstream Gemini errors ([`dev-log/2026-12-10.md`](./dev-log/2026-12-10.md)).
+Production hosting runs on **Vercel** (`vercel.json` configures `pnpm install --frozen-lockfile`, `pnpm build`, and baseline HTTP security headers: `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`), with `unpdf` externalized in [`next.config.ts`](./next.config.ts) and extended `maxDuration` settings (`60s` on document process/embed, note embed, and AI ask routes; `30s` on search).
 
----
-
-## Project Roadmap
-
-### Completed Milestones
-- **Tasks 001-008:** Project foundation, authentication & SSR proxy, dashboard shell, PostgreSQL schema & RLS, private PDF upload/storage/download/delete, and `unpdf` extraction.
-- **Task 009:** Deterministic recursive chunking, staged `gemini-embedding-2` (`768`-dim) generation, and atomic chunk publication.
-- **Task 010:** Semantic vector search RPC, authenticated `POST /api/search`, and Library semantic search panel.
-- **Task 011:** Grounded AI RAG chat (`POST /api/ai/ask`), persistent conversation threads, citation navigation, and XSS-safe Markdown + KaTeX + highlight.js rendering.
-
-### Task 012 — Notes & Knowledge Management
-- **Stage 2A:** PDF isolation and search contract - Completed.
-- **Stage 2B:** Notes foundation and embedding support - Completed.
-- **Stage 2C:** Notes CRUD service - Completed.
-- **Stage 2D:** Notes CRUD API - Completed locally; remote schema deployed (authenticated live E2E testing pending).
-- **Stage 2E:** Notes frontend (workspace, Markdown editor, tags, pinning, debounced autosave, optimistic concurrency) - Completed locally (automated unit & SSR tests passed; authenticated browser E2E testing pending).
-- **Stage 2F:** Note indexing (`POST /api/notes/[id]/embed`), source-aware semantic search, and Note citations in RAG chat - Completed locally (automated unit, SSR & route tests passed; authenticated live E2E testing pending).
-- **Deployment & E2E Verification:** `20261212100000_notes_knowledge_management.sql` applied remotely (`2026-12-21`); complete authenticated live E2E verification across Notes CRUD, Note indexing, and unified PDF/Note Search & RAG with a signed-in user session.
-
-### Documented Future Improvements
-- OCR support for scanned/image-only PDFs.
-- Hybrid keyword (`tsvector`) + vector semantic search.
-- Background worker queues for processing and indexing larger documents.
+1. **Vercel Environment Variables**: Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and `GEMINI_API_KEY` (plus optional `GEMINI_CHAT_MODEL`, `PDF_MAX_PAGES`, `PDF_MAX_EXTRACTED_TEXT_BYTES`) in Vercel Project Settings.
+2. **Vercel Deployment vs. Manual Production Auth Setup**: While the Vercel production deployment is live, ensure **Supabase Dashboard → Authentication → URL Configuration** manually matches your exact production Vercel origin (`Site URL`, `https://<your-vercel-domain>/auth/confirm`, `https://<your-vercel-domain>/reset-password`, `https://<your-vercel-domain>/login`, and optionally the `token_hash` Reset Password email template described in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md)).
+3. **Post-Deployment Smoke Checks**: Confirm `GET /api/health/supabase` returns `200`, unauthenticated `/dashboard` redirects to `/login`, protected `/api/*` routes return `401` + `Cache-Control: no-store`, and email confirmation / password reset links route back to the production domain.
 
 ---
 
-## Development Workflow
+## Roadmap
 
-1. Review specifications under [`docs/`](./docs) before changing API contracts, services, or schema definitions.
-2. Keep `GEMINI_API_KEY` and `GEMINI_CHAT_MODEL` strictly behind `import "server-only"` boundaries and preserve user-scoped Supabase RLS.
-3. Run `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build`, and all eight `jiti` unit test suites locally before staging commits or applying migrations.
+Core knowledge workflows (authentication, password recovery, private PDF pipeline, Markdown notes workspace with autosave and indexing, unified semantic search, citation-backed RAG chat, and RLS isolation) are complete. Remaining future enhancements include:
+
+- **OCR Support**: Extract text from scanned or image-only PDFs that lack selectable embedded text.
+- **Hybrid Search**: Combine PostgreSQL full-text keyword ranking (`tsvector`) with `pgvector` semantic similarity.
+- **Background Processing Queues**: Asynchronous worker queues for documents exceeding the current serverless `200`-page / `500`-chunk limits.
+- **Workspace Settings Controls**: User-configurable chat model defaults, citation preferences, and connected integrations on `/dashboard/settings`.
+
+---
+
+## License
+
+No `LICENSE` file is currently present in this repository. All rights remain with the repository owner unless a license is explicitly added.
