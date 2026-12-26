@@ -2,7 +2,7 @@
 
 **An AI-powered personal knowledge management application for securely storing PDFs, authoring Markdown notes, indexing knowledge with 768-dimensional vector embeddings, running unified semantic search, and asking citation-backed questions through Retrieval-Augmented Generation (RAG).**
 
-> **Deployment Status:** Deployed to production on **Vercel** (`https://<your-vercel-domain>` — configure with your live Vercel URL) with all six schema, storage, search, and notes migrations applied to **Supabase**. Final manual **Supabase Auth URL configuration** (production Site URL, redirect allowlist, and optional password recovery email template for the live domain) is tracked in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md).
+> **Deployment Status:** Deployed to production on **Vercel** (`https://second-brain-alpha-rouge-98.vercel.app`) with all six schema, storage, search, and notes migrations applied to **Supabase**. Final manual **Supabase Auth URL configuration** (production Site URL, redirect allowlist, and optional password recovery email template for the live domain) is tracked in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md).
 
 ---
 
