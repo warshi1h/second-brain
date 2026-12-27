@@ -290,12 +290,12 @@ export function ResetPasswordForm({
       <div
         role="status"
         aria-live="polite"
-        className="space-y-2 py-4 text-center text-sm text-zinc-300"
+        className="space-y-2 py-4 text-center text-sm text-[var(--text-muted)]"
       >
-        <p className="font-medium text-zinc-100">
+        <p className="font-medium text-[var(--text-ink)]">
           Verifying your password reset link...
         </p>
-        <p className="text-xs text-zinc-500">
+        <p className="font-mono text-xs text-[var(--text-subtle)]">
           Validating your one-time recovery token securely.
         </p>
       </div>
@@ -307,7 +307,7 @@ export function ResetPasswordForm({
       <div className="space-y-4">
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-3 text-sm leading-relaxed text-rose-200"
+          className="rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3.5 py-3 text-sm leading-relaxed text-[var(--status-error-text)]"
         >
           {bannerError ??
             "This password recovery link is invalid or has expired. Request a new reset link."}
@@ -316,13 +316,13 @@ export function ResetPasswordForm({
         <div className="flex flex-col gap-2.5 sm:flex-row">
           <Link
             href="/forgot-password"
-            className="inline-flex flex-1 items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="inline-flex flex-1 items-center justify-center rounded-md bg-[var(--accent-cobalt)] px-4 py-2.5 text-sm font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
           >
             Request new reset link
           </Link>
           <Link
             href="/login"
-            className="inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="inline-flex items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
           >
             Back to sign in
           </Link>
@@ -336,10 +336,10 @@ export function ResetPasswordForm({
       <div className="space-y-4">
         <div
           role="status"
-          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm leading-relaxed text-emerald-100"
+          className="rounded-md border border-[var(--status-ready-border)] bg-[var(--status-ready-bg)] px-4 py-3 text-sm leading-relaxed text-[var(--status-ready-text)]"
         >
-          <p className="font-medium text-emerald-300">Password updated</p>
-          <p className="mt-1 text-zinc-300">
+          <p className="font-semibold">Password updated</p>
+          <p className="mt-1 opacity-90">
             Your password has been changed successfully. Sign in with your new
             password to access your workspace.
           </p>
@@ -347,7 +347,7 @@ export function ResetPasswordForm({
 
         <Link
           href="/login"
-          className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+          className="inline-flex w-full items-center justify-center rounded-md bg-[var(--accent-cobalt)] px-4 py-2.5 text-sm font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
         >
           Sign in with new password
         </Link>
@@ -362,7 +362,7 @@ export function ResetPasswordForm({
       {bannerError ? (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"
+          className="rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3.5 py-2.5 text-sm text-[var(--status-error-text)]"
         >
           {bannerError}
         </div>
@@ -372,7 +372,7 @@ export function ResetPasswordForm({
         <div className="space-y-1.5">
           <label
             htmlFor="reset-password-new"
-            className="block text-sm font-medium text-zinc-200"
+            className="block text-sm font-medium text-[var(--text-ink)]"
           >
             New password
           </label>
@@ -398,14 +398,20 @@ export function ResetPasswordForm({
                 : "reset-password-new-hint"
             }
             placeholder="At least 8 characters"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] transition-colors focus-visible:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]/35 disabled:cursor-not-allowed disabled:opacity-60"
           />
           {fieldErrors.password ? (
-            <p id="reset-password-new-error" className="text-xs text-rose-400">
+            <p
+              id="reset-password-new-error"
+              className="text-xs font-medium text-[var(--status-error-text)]"
+            >
               {fieldErrors.password}
             </p>
           ) : (
-            <p id="reset-password-new-hint" className="text-xs text-zinc-500">
+            <p
+              id="reset-password-new-hint"
+              className="font-mono text-[11px] text-[var(--text-subtle)]"
+            >
               Must be at least {MIN_RECOVERY_PASSWORD_LENGTH} characters.
             </p>
           )}
@@ -414,7 +420,7 @@ export function ResetPasswordForm({
         <div className="space-y-1.5">
           <label
             htmlFor="reset-password-confirm"
-            className="block text-sm font-medium text-zinc-200"
+            className="block text-sm font-medium text-[var(--text-ink)]"
           >
             Confirm new password
           </label>
@@ -443,12 +449,12 @@ export function ResetPasswordForm({
                 : undefined
             }
             placeholder="Re-enter your new password"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] transition-colors focus-visible:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]/35 disabled:cursor-not-allowed disabled:opacity-60"
           />
           {fieldErrors.confirmPassword ? (
             <p
               id="reset-password-confirm-error"
-              className="text-xs text-rose-400"
+              className="text-xs font-medium text-[var(--status-error-text)]"
             >
               {fieldErrors.confirmPassword}
             </p>
@@ -459,7 +465,7 @@ export function ResetPasswordForm({
           type="submit"
           disabled={isSubmitting}
           aria-busy={isSubmitting}
-          className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+          className="inline-flex w-full items-center justify-center rounded-md bg-[var(--accent-cobalt)] px-4 py-2.5 text-sm font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
         >
           {isSubmitting ? "Updating password..." : "Update password"}
         </button>

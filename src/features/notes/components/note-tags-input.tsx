@@ -71,15 +71,15 @@ export function NoteTagsInput({
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400">
-          <TagIcon className="h-3.5 w-3.5 text-zinc-500" />
+        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-[var(--text-subtle)]">
+          <TagIcon className="h-3.5 w-3.5" />
           <span>Tags</span>
         </span>
 
         {tags.map((tag) => (
           <span
             key={tag}
-            className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200"
+            className="inline-flex items-center gap-1 rounded border border-[var(--status-info-border)] bg-[var(--bg-periwinkle)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--accent-cobalt-ink)]"
           >
             <span>#{tag}</span>
             <button
@@ -87,7 +87,7 @@ export function NoteTagsInput({
               disabled={disabled}
               onClick={() => removeTag(tag)}
               aria-label={`Remove tag ${tag}`}
-              className="rounded-full p-0.5 text-indigo-300/80 transition-colors hover:bg-indigo-500/20 hover:text-white disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              className="rounded p-0.5 opacity-75 transition-opacity hover:opacity-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
             >
               <CloseIcon className="h-2.5 w-2.5" />
             </button>
@@ -118,18 +118,21 @@ export function NoteTagsInput({
                 }
               }}
               placeholder="Add tag + Enter..."
-              className="w-36 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-50"
+              className="w-36 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent-cobalt)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/25 disabled:opacity-50"
             />
           </div>
         ) : (
-          <span className="text-[11px] text-zinc-500">
+          <span className="font-mono text-[11px] text-[var(--text-subtle)]">
             Max {NOTE_MAX_TAGS} tags
           </span>
         )}
       </div>
 
       {tagError ? (
-        <p role="alert" className="text-[11px] text-rose-300">
+        <p
+          role="alert"
+          className="text-[11px] font-medium text-[var(--status-error-text)]"
+        >
           {tagError}
         </p>
       ) : null}

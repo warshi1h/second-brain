@@ -25,8 +25,8 @@ export default async function DashboardOverviewPage() {
       statusLabel: "Private library",
       description:
         documentCount === 1
-          ? "1 PDF stored in your private library."
-          : `${documentCount} PDFs stored in your private library.`,
+          ? "1 PDF archived in private storage."
+          : `${documentCount} PDFs archived in private storage.`,
       icon: "document",
     },
     {
@@ -47,43 +47,46 @@ export default async function DashboardOverviewPage() {
       statusLabel: "Chat history",
       description:
         conversationCount === 1
-          ? "1 saved AI conversation."
-          : `${conversationCount} saved AI conversations.`,
+          ? "1 grounded AI thread saved."
+          : `${conversationCount} grounded AI threads saved.`,
       icon: "chat",
     },
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <DashboardHeader
         title="Welcome back"
-        description="Your personal knowledge workspace overview. Capture, organize, and query ideas in one place."
+        description="Your personal research studio. Capture notes, preserve private PDFs, and query across your archive."
         showSearch
       />
 
+      {/* Light, un-boxed ruled summary ledger */}
       <section aria-labelledby="overview-stats-heading" className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
             id="overview-stats-heading"
-            className="text-sm font-semibold tracking-tight text-zinc-200"
+            className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--text-subtle)]"
           >
             Workspace Summary
           </h2>
-          <span className="text-xs text-zinc-500">
+          <span className="font-mono text-[11px] text-[var(--text-subtle)]">
             Live documents · Live notes · Live chat history
           </span>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] border-y border-[var(--border-hairline)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {stats.map((stat) => (
             <StatCard key={stat.id} stat={stat} />
           ))}
         </div>
       </section>
 
-      <QuickActions />
-
-      <RecentDocuments documents={recentDocuments} />
+      {/* Primary Recent Documents ledger + integrated Quick Actions studio links */}
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:items-start">
+        <RecentDocuments documents={recentDocuments} />
+        <QuickActions />
+      </div>
     </div>
   );
 }

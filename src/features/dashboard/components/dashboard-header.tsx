@@ -13,12 +13,14 @@ export function DashboardHeader({
   showSearch = false,
 }: DashboardHeaderProps) {
   return (
-    <header className="flex flex-col gap-4 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-center sm:justify-between">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50 sm:text-3xl">
+    <header className="flex flex-col gap-4 border-b border-[var(--border-hairline)] pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <div className="space-y-1.5">
+        <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--text-ink)] sm:text-4xl">
           {title}
         </h1>
-        <p className="text-sm text-zinc-400">{description}</p>
+        <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">
+          {description}
+        </p>
       </div>
 
       {showSearch ? (
@@ -26,13 +28,15 @@ export function DashboardHeader({
           <Link
             href="/dashboard/library#semantic-search-heading"
             aria-label="Open semantic search in My Library"
-            className="group flex w-full items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-sm text-zinc-400 transition-colors hover:border-indigo-500/40 hover:bg-zinc-900 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="group flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] hover:text-[var(--text-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
           >
             <span className="flex min-w-0 items-center gap-2.5">
-              <SearchIcon className="h-4 w-4 shrink-0 text-zinc-500 transition-colors group-hover:text-indigo-400" />
-              <span className="truncate">Search PDFs &amp; notes...</span>
+              <SearchIcon className="h-4 w-4 shrink-0 text-[var(--text-subtle)] transition-colors group-hover:text-[var(--accent-cobalt)]" />
+              <span className="truncate text-xs sm:text-sm">
+                Search PDFs &amp; notes...
+              </span>
             </span>
-            <span className="shrink-0 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 group-hover:border-indigo-500/30 group-hover:text-indigo-300">
+            <span className="shrink-0 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-subtle)] group-hover:text-[var(--accent-cobalt-ink)]">
               Library
             </span>
           </Link>

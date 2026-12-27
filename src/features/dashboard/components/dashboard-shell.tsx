@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  BrainIcon,
-  CloseIcon,
-  MenuIcon,
-} from "@/components/ui/icons";
+import { BrandLogo } from "@/components/ui/brand-mark";
+import { CloseIcon, MenuIcon } from "@/components/ui/icons";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { SidebarContent } from "@/features/dashboard/components/sidebar";
 
 interface DashboardShellProps {
@@ -75,11 +73,11 @@ export function DashboardShell({ userEmail, children }: DashboardShellProps) {
   }, [isDrawerOpen, closeDrawer]);
 
   return (
-    <div className="flex min-h-screen bg-zinc-950 text-zinc-100">
-      {/* Desktop persistent sidebar */}
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-ink)]">
+      {/* Desktop persistent Linen editorial rail */}
       <aside
         aria-label="Primary sidebar"
-        className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-zinc-800/80 lg:bg-zinc-950"
+        className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-[var(--border-hairline)] lg:bg-[var(--bg-surface-muted)]"
       >
         <SidebarContent userEmail={userEmail} />
       </aside>
@@ -90,7 +88,7 @@ export function DashboardShell({ userEmail, children }: DashboardShellProps) {
           <div
             aria-hidden="true"
             onClick={closeDrawer}
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-[var(--bg-overlay)]"
           />
           <div
             id="mobile-dashboard-drawer"
@@ -98,15 +96,18 @@ export function DashboardShell({ userEmail, children }: DashboardShellProps) {
             role="dialog"
             aria-modal="true"
             aria-label="Dashboard navigation"
-            className="relative flex h-full w-72 max-w-[85vw] flex-col border-r border-zinc-800 bg-zinc-950 shadow-2xl"
+            className="relative flex h-full w-72 max-w-[85vw] flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] shadow-[var(--shadow-dialog)]"
           >
-            <div className="flex items-center justify-end border-b border-zinc-800/80 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--text-subtle)]">
+                Navigation
+              </span>
               <button
                 ref={closeButtonRef}
                 type="button"
                 onClick={closeDrawer}
                 aria-label="Close navigation menu"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)] transition-colors hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
               >
                 <CloseIcon className="h-4 w-4" />
               </button>
@@ -121,36 +122,35 @@ export function DashboardShell({ userEmail, children }: DashboardShellProps) {
         </div>
       ) : null}
 
-      {/* Main content area */}
+      {/* Main content area with generous editorial whitespace */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
         {/* Mobile & tablet sticky top bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/90 px-4 py-3 backdrop-blur-md lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 py-3 backdrop-blur-sm lg:hidden">
           <Link
             href="/dashboard"
-            className="flex items-center gap-2.5 rounded-lg px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            aria-label="Second Brain Workspace"
+            className="rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
-              <BrainIcon className="h-4 w-4" />
-            </span>
-            <span className="text-sm font-semibold tracking-tight text-zinc-100">
-              Second Brain
-            </span>
+            <BrandLogo size="sm" />
           </Link>
 
-          <button
-            ref={menuButtonRef}
-            type="button"
-            onClick={() => setIsDrawerOpen(true)}
-            aria-label="Open navigation menu"
-            aria-expanded={isDrawerOpen}
-            aria-controls="mobile-dashboard-drawer"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
-          >
-            <MenuIcon className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle compact />
+            <button
+              ref={menuButtonRef}
+              type="button"
+              onClick={() => setIsDrawerOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={isDrawerOpen}
+              aria-controls="mobile-dashboard-drawer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
+            >
+              <MenuIcon className="h-4 w-4" />
+            </button>
+          </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        <main className="flex-1 px-4 py-7 sm:px-8 lg:px-12 lg:py-10">
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>

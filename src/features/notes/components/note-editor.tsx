@@ -86,11 +86,11 @@ export function NoteEditor({
       <div
         role="status"
         aria-busy="true"
-        className="flex min-h-[28rem] flex-col gap-4 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-5"
+        className="flex min-h-[28rem] flex-col gap-4 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5"
       >
-        <div className="h-9 w-2/3 animate-pulse rounded-lg bg-zinc-800/60" />
-        <div className="h-6 w-1/3 animate-pulse rounded-lg bg-zinc-800/40" />
-        <div className="flex-1 animate-pulse rounded-lg bg-zinc-800/30" />
+        <div className="h-9 w-2/3 animate-pulse rounded bg-[var(--bg-surface-muted)]" />
+        <div className="h-6 w-1/3 animate-pulse rounded bg-[var(--bg-surface-muted)]" />
+        <div className="flex-1 animate-pulse rounded bg-[var(--bg-surface-muted)]" />
       </div>
     );
   }
@@ -99,14 +99,16 @@ export function NoteEditor({
     return (
       <div
         role="alert"
-        className="flex min-h-[22rem] flex-col items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-center"
+        className="flex min-h-[22rem] flex-col items-center justify-center rounded-lg border border-[var(--status-error-border)] bg-[var(--status-error-bg)] p-6 text-center"
       >
-        <p className="text-sm font-medium text-rose-200">{detailError}</p>
+        <p className="text-sm font-medium text-[var(--status-error-text)]">
+          {detailError}
+        </p>
         <div className="mt-4 flex items-center gap-3">
           <button
             type="button"
             onClick={onRetryLoadNote}
-            className="rounded-lg border border-rose-400/40 bg-rose-500/20 px-3.5 py-2 text-xs font-medium text-rose-100 hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            className="rounded-md border border-[var(--status-error-border)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--status-error-text)] hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-vermilion)]"
           >
             Retry
           </button>
@@ -114,7 +116,7 @@ export function NoteEditor({
             type="button"
             disabled={isCreating}
             onClick={onCreateNote}
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-ink)] hover:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
           >
             New note
           </button>
@@ -125,14 +127,12 @@ export function NoteEditor({
 
   if (!note || !draft) {
     return (
-      <div className="flex min-h-[28rem] flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 p-8 text-center">
-        <span className="flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-500/25 bg-indigo-500/10 text-indigo-400">
-          <NotesIcon className="h-6 w-6" />
-        </span>
-        <h3 className="mt-4 text-base font-semibold text-zinc-100">
+      <div className="flex min-h-[28rem] flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+        <NotesIcon className="h-6 w-6 text-[var(--accent-cobalt)]" />
+        <h3 className="mt-4 font-serif text-lg font-medium text-[var(--text-ink)]">
           Select or create a Markdown note
         </h3>
-        <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-400 sm:text-sm">
+        <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-muted)] sm:text-sm">
           Write structured notes with live KaTeX math and syntax-highlighted
           code preview, tag them, and index them alongside your PDFs.
         </p>
@@ -140,7 +140,7 @@ export function NoteEditor({
           type="button"
           disabled={isCreating}
           onClick={onCreateNote}
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          className="mt-5 inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-cobalt)] px-4 py-2 text-xs font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
         >
           <PlusIcon className="h-4 w-4" />
           <span>{isCreating ? "Creating..." : "Create a new note"}</span>
@@ -162,10 +162,10 @@ export function NoteEditor({
   return (
     <section
       aria-label="Note editor"
-      className="flex min-h-[34rem] flex-col rounded-xl border border-zinc-800/80 bg-zinc-900/50"
+      className="flex min-h-[36rem] min-w-0 flex-col overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
     >
-      {/* Top Toolbar */}
-      <div className="space-y-3 border-b border-zinc-800/80 p-4 sm:p-5">
+      {/* Top Studio Header */}
+      <div className="space-y-3 border-b border-[var(--border-hairline)] p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <label htmlFor="note-editor-title" className="sr-only">
@@ -178,7 +178,7 @@ export function NoteEditor({
               maxLength={NOTE_TITLE_MAX_LENGTH}
               onChange={(event) => onChangeTitle(event.target.value)}
               placeholder="Untitled Note"
-              className="w-full rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-lg font-semibold tracking-tight text-zinc-50 placeholder:text-zinc-500 hover:border-zinc-800 focus:border-indigo-500/60 focus:bg-zinc-950 focus:px-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 sm:text-xl"
+              className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 font-serif text-xl font-medium tracking-tight text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] hover:border-[var(--border-hairline)] focus:border-[var(--accent-cobalt)] focus:bg-[var(--bg-canvas)] focus:px-2.5 focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/25 sm:text-2xl"
             />
           </div>
 
@@ -187,10 +187,10 @@ export function NoteEditor({
               type="button"
               aria-pressed={draft.isPinned}
               onClick={onTogglePin}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+              className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] ${
                 draft.isPinned
-                  ? "border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/20"
-                  : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                  ? "border-[var(--accent-citrus-border)] bg-[var(--accent-citrus)] text-[#17243A]"
+                  : "border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:border-[var(--accent-cobalt)] hover:text-[var(--text-ink)]"
               }`}
             >
               <PinIcon className="h-3.5 w-3.5" />
@@ -202,7 +202,7 @@ export function NoteEditor({
               disabled={isConflict}
               aria-busy={saveStatus === "saving"}
               onClick={onSaveNow}
-              className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              className="rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
             >
               Save now
             </button>
@@ -211,7 +211,7 @@ export function NoteEditor({
               type="button"
               onClick={() => onRequestDelete(note)}
               aria-label={`Delete ${note.title}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 transition-colors hover:border-rose-400/50 hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              className="inline-flex items-center gap-1 rounded border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--status-error-text)] transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-vermilion)]"
             >
               <TrashIcon className="h-3.5 w-3.5" />
               <span>Delete</span>
@@ -225,14 +225,14 @@ export function NoteEditor({
             <span
               role="status"
               aria-live="polite"
-              className={`font-medium ${
+              className={`font-mono font-medium ${
                 saveStatus === "saving"
-                  ? "text-sky-300"
+                  ? "text-[var(--accent-cobalt-ink)]"
                   : saveStatus === "saved" || saveStatus === "idle"
-                    ? "text-emerald-300"
+                    ? "text-[var(--status-ready-text)]"
                     : saveStatus === "dirty"
-                      ? "text-amber-300"
-                      : "text-rose-300"
+                      ? "text-[var(--status-warn-text)]"
+                      : "text-[var(--status-error-text)]"
               }`}
             >
               {saveStatus === "saving"
@@ -248,17 +248,19 @@ export function NoteEditor({
                         : "Saved"}
             </span>
 
-            <span aria-hidden="true" className="text-zinc-700">
+            <span aria-hidden="true" className="text-[var(--border-strong)]">
               ·
             </span>
-            <span className="text-zinc-500">v{note.contentVersion}</span>
+            <span className="font-mono text-[var(--text-subtle)]">
+              v{note.contentVersion}
+            </span>
 
-            <span aria-hidden="true" className="text-zinc-700">
+            <span aria-hidden="true" className="text-[var(--border-strong)]">
               ·
             </span>
             <span
               title={indexingInfo.description}
-              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${indexingInfo.toneClass}`}
+              className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[10px] font-medium ${indexingInfo.toneClass}`}
             >
               {indexingInfo.label}
             </span>
@@ -274,7 +276,7 @@ export function NoteEditor({
                     force: note.embeddingStatus === "ready",
                   })
                 }
-                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition-colors hover:border-indigo-500/50 hover:text-indigo-200 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:text-[var(--accent-cobalt-ink)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
               >
                 <RefreshIcon className="h-2.5 w-2.5" />
                 <span>
@@ -287,7 +289,7 @@ export function NoteEditor({
           <div
             role="group"
             aria-label="Editor view mode"
-            className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 p-0.5"
+            className="inline-flex rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-0.5"
           >
             {(
               [
@@ -303,10 +305,10 @@ export function NoteEditor({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setEditorMode(tab.mode)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                  className={`rounded-sm px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] ${
                     active
-                      ? "bg-indigo-500/20 text-indigo-200"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-[var(--bg-periwinkle)] text-[var(--accent-cobalt-ink)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-ink)]"
                   }`}
                 >
                   {tab.label}
@@ -327,13 +329,13 @@ export function NoteEditor({
         {isConflict ? (
           <div
             role="alert"
-            className="flex flex-col gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-2.5 rounded-md border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] p-3 text-xs text-[var(--status-warn-text)] sm:flex-row sm:items-center sm:justify-between"
           >
             <div>
               <p className="font-semibold">
                 This note was modified elsewhere since you loaded it.
               </p>
-              <p className="mt-0.5 text-amber-200/90">
+              <p className="mt-0.5 opacity-90">
                 Choose to load the newer saved version or overwrite it with your
                 current edits.
               </p>
@@ -342,14 +344,14 @@ export function NoteEditor({
               <button
                 type="button"
                 onClick={onReloadConflict}
-                className="rounded-md border border-amber-400/40 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="rounded border border-[var(--status-warn-border)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--status-warn-text)] hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
               >
                 Reload latest
               </button>
               <button
                 type="button"
                 onClick={onOverwriteConflict}
-                className="rounded-md bg-amber-500 px-2.5 py-1 text-xs font-medium text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                className="rounded bg-[var(--accent-vermilion)] px-2.5 py-1 text-xs font-semibold text-[#17243A] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-vermilion)]"
               >
                 Overwrite with mine
               </button>
@@ -361,13 +363,13 @@ export function NoteEditor({
         {saveStatus === "error" && saveError ? (
           <div
             role="alert"
-            className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+            className="flex items-center justify-between gap-2 rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3 py-2 text-xs text-[var(--status-error-text)]"
           >
             <span>{saveError}</span>
             <button
               type="button"
               onClick={onRetrySave}
-              className="shrink-0 font-medium underline underline-offset-2 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              className="shrink-0 font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
             >
               Retry save
             </button>
@@ -375,22 +377,29 @@ export function NoteEditor({
         ) : null}
 
         {indexNotice ? (
-          <p role="status" className="text-[11px] text-amber-300/90">
+          <p
+            role="status"
+            className="font-mono text-[11px] text-[var(--status-warn-text)]"
+          >
             {indexNotice}
           </p>
         ) : note.embeddingStatus === "failed" && note.embeddingError ? (
-          <p className="text-[11px] text-rose-300">{note.embeddingError}</p>
+          <p className="font-mono text-[11px] text-[var(--status-error-text)]">
+            {note.embeddingError}
+          </p>
         ) : null}
       </div>
 
       {/* Write / Split / Preview Body */}
       <div
         className={`grid flex-1 gap-0 ${
-          editorMode === "split" ? "xl:grid-cols-2 xl:divide-x xl:divide-zinc-800/80" : "grid-cols-1"
+          editorMode === "split"
+            ? "xl:grid-cols-2 xl:divide-x xl:divide-[var(--border-hairline)]"
+            : "grid-cols-1"
         }`}
       >
         {editorMode !== "preview" ? (
-          <div className="flex min-h-[22rem] min-w-0 flex-col p-4 sm:p-5">
+          <div className="flex min-h-[24rem] min-w-0 flex-col p-4 sm:p-5">
             <label htmlFor="note-markdown-editor" className="sr-only">
               Note Markdown content
             </label>
@@ -401,15 +410,17 @@ export function NoteEditor({
               placeholder="# Start writing in Markdown...
 
 Use headings, **bold**, lists, tables, `code blocks`, and KaTeX math like $E = mc^2$."
-              className="min-h-[20rem] w-full flex-1 resize-y rounded-lg border border-zinc-800/80 bg-zinc-950/90 p-3.5 font-mono text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 sm:text-sm"
+              className="min-h-[22rem] w-full flex-1 resize-y rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4 font-mono text-xs leading-relaxed text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent-cobalt)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/20 sm:text-sm"
             />
-            <div className="mt-2 flex items-center justify-between text-[11px]">
-              <span className="text-zinc-500">
+            <div className="mt-2.5 flex items-center justify-between font-mono text-[11px]">
+              <span className="text-[var(--text-subtle)]">
                 Markdown &amp; KaTeX supported
               </span>
               <span
                 className={
-                  isOverContentLimit ? "font-medium text-rose-300" : "text-zinc-500"
+                  isOverContentLimit
+                    ? "font-semibold text-[var(--status-error-text)]"
+                    : "text-[var(--text-subtle)]"
                 }
               >
                 {contentBytes.toLocaleString("en-US")} /{" "}
@@ -420,20 +431,22 @@ Use headings, **bold**, lists, tables, `code blocks`, and KaTeX math like $E = m
         ) : null}
 
         {editorMode !== "write" ? (
-          <div className="min-h-[22rem] min-w-0 overflow-y-auto p-4 sm:p-5">
+          <div className="min-h-[24rem] min-w-0 overflow-y-auto bg-[var(--bg-surface)] p-5 sm:p-6">
             {editorMode === "split" ? (
-              <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+              <p className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-subtle)]">
                 Live Preview
               </p>
             ) : null}
 
             {draft.content.trim().length === 0 ? (
-              <p className="text-xs italic text-zinc-500">
+              <p className="text-xs italic text-[var(--text-subtle)]">
                 Nothing to preview yet. Write Markdown content to see formatted
                 headings, tables, math, and syntax-highlighted code.
               </p>
             ) : (
-              <MarkdownRenderer content={draft.content} />
+              <div className="mx-auto max-w-[65ch]">
+                <MarkdownRenderer content={draft.content} />
+              </div>
             )}
           </div>
         ) : null}

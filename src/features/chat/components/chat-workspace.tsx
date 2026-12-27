@@ -75,14 +75,14 @@ export function ChatWorkspace({
   return (
     <div className="space-y-4">
       {/* Mobile conversation bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3.5 py-2.5 lg:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2.5 lg:hidden">
         <button
           type="button"
           aria-expanded={showMobileHistory}
           onClick={() => setShowMobileHistory((prev) => !prev)}
-          className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
         >
-          <ChatIcon className="h-4 w-4 text-indigo-400" />
+          <ChatIcon className="h-4 w-4 text-[var(--accent-cobalt)]" />
           <span>
             {showMobileHistory
               ? "Hide history"
@@ -94,7 +94,7 @@ export function ChatWorkspace({
           type="button"
           disabled={isSending}
           onClick={handleNewChat}
-          className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          className="inline-flex items-center gap-1 rounded bg-[var(--accent-cobalt)] px-2.5 py-1 text-xs font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
         >
           <PlusIcon className="h-3.5 w-3.5" />
           <span>New chat</span>
@@ -118,8 +118,8 @@ export function ChatWorkspace({
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
-        <div className="hidden lg:block">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
+        <div className="hidden min-w-0 lg:block">
           <ConversationSidebar
             conversations={conversations}
             activeConversationId={activeConversationId}
@@ -136,14 +136,14 @@ export function ChatWorkspace({
 
         <section
           aria-label="AI assistant conversation"
-          className="flex min-h-[34rem] flex-col overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/50 lg:h-[40rem]"
+          className="flex min-h-[34rem] min-w-0 flex-col overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:h-[42rem]"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3 sm:px-5">
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold text-zinc-100">
+              <h2 className="truncate font-serif text-base font-medium text-[var(--text-ink)]">
                 {activeConversation ? activeConversation.title : "New Chat"}
               </h2>
-              <p className="text-[11px] text-zinc-500">
+              <p className="font-mono text-[11px] text-[var(--text-subtle)]">
                 {indexedDocumentCount}{" "}
                 {indexedDocumentCount === 1
                   ? "indexed source available"
@@ -157,7 +157,7 @@ export function ChatWorkspace({
                 disabled={isLoadingThread || isSending}
                 onClick={() => void selectConversation(activeConversationId)}
                 aria-label="Reload active conversation"
-                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                className="inline-flex items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
               >
                 <RefreshIcon className="h-3 w-3" />
                 <span>Reload</span>

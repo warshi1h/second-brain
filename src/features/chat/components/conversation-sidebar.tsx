@@ -115,25 +115,25 @@ export function ConversationSidebar({
   return (
     <aside
       aria-label="Conversation history"
-      className="flex flex-col rounded-xl border border-zinc-800/80 bg-zinc-900/50"
+      className="flex flex-col rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 px-3.5 py-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h2 className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-muted)]">
             Conversations
           </h2>
-          <span className="rounded-full border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+          <span className="shrink-0 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-muted)]">
             {conversations.length}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             disabled={isLoading}
             onClick={onRefresh}
             aria-label="Refresh conversations"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-zinc-950 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--accent-cobalt)] hover:text-[var(--text-ink)] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
           >
             <RefreshIcon className="h-3.5 w-3.5" />
           </button>
@@ -142,9 +142,9 @@ export function ConversationSidebar({
             type="button"
             disabled={isSending}
             onClick={onNewChat}
-            className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-300 transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-[var(--accent-cobalt)] px-2.5 py-1 text-xs font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
           >
-            <PlusIcon className="h-3.5 w-3.5" />
+            <PlusIcon className="h-3.5 w-3.5 shrink-0" />
             <span>New chat</span>
           </button>
         </div>
@@ -153,40 +153,40 @@ export function ConversationSidebar({
       {error ? (
         <div
           role="alert"
-          className="m-3 flex items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+          className="m-3 flex items-center justify-between gap-2 rounded border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3 py-2 text-xs text-[var(--status-error-text)]"
         >
           <span>{error}</span>
           <button
             type="button"
             onClick={onRefresh}
-            className="shrink-0 font-medium underline underline-offset-2 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            className="shrink-0 font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
           >
             Retry
           </button>
         </div>
       ) : null}
 
-      <div className="max-h-72 overflow-y-auto p-2 lg:max-h-[34rem]">
+      <div className="max-h-72 overflow-y-auto p-2.5 lg:max-h-[34rem]">
         {isLoading && conversations.length === 0 ? (
           <div className="space-y-2 p-1" role="status" aria-busy="true">
-            <div className="h-12 animate-pulse rounded-lg bg-zinc-800/50" />
-            <div className="h-12 animate-pulse rounded-lg bg-zinc-800/50" />
-            <div className="h-12 animate-pulse rounded-lg bg-zinc-800/50" />
+            <div className="h-12 animate-pulse rounded bg-[var(--bg-surface-muted)]" />
+            <div className="h-12 animate-pulse rounded bg-[var(--bg-surface-muted)]" />
+            <div className="h-12 animate-pulse rounded bg-[var(--bg-surface-muted)]" />
           </div>
         ) : conversations.length === 0 ? (
           <div className="flex flex-col items-center px-3 py-8 text-center">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-500">
+            <span className="flex h-9 w-9 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-subtle)]">
               <ChatIcon className="h-4 w-4" />
             </span>
-            <p className="mt-2.5 text-xs font-medium text-zinc-300">
+            <p className="mt-2.5 font-serif text-sm font-medium text-[var(--text-ink)]">
               No saved chats yet
             </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
-              Ask a question about your indexed PDFs to start a conversation.
+            <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
+              Ask a question about your indexed PDFs and notes to start a thread.
             </p>
           </div>
         ) : (
-          <ul className="space-y-1">
+          <ul className="divide-y divide-[var(--border-hairline)]">
             {conversations.map((conversation) => {
               const isActive = conversation.id === activeConversationId;
               const isEditingThis = editingId === conversation.id;
@@ -195,7 +195,7 @@ export function ConversationSidebar({
                 return (
                   <li
                     key={conversation.id}
-                    className="rounded-lg border border-indigo-500/40 bg-zinc-950 p-2"
+                    className="rounded border border-[var(--accent-cobalt)] bg-[var(--bg-canvas)] p-2.5"
                   >
                     <form
                       onSubmit={(event) =>
@@ -223,10 +223,10 @@ export function ConversationSidebar({
                             cancelRename();
                           }
                         }}
-                        className="w-full rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                        className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-ink)] focus:border-[var(--accent-cobalt)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-cobalt)]"
                       />
                       {renameError ? (
-                        <p className="text-[11px] text-rose-300">
+                        <p className="text-[11px] font-medium text-[var(--status-error-text)]">
                           {renameError}
                         </p>
                       ) : null}
@@ -235,14 +235,14 @@ export function ConversationSidebar({
                           type="button"
                           disabled={isRenaming}
                           onClick={cancelRename}
-                          className="rounded px-2 py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                          className="rounded px-2 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
                           disabled={isRenaming}
-                          className="rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                          className="rounded bg-[var(--accent-cobalt)] px-2.5 py-1 text-[11px] font-medium text-[#FDFBF7] hover:bg-[var(--accent-cobalt-hover)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
                         >
                           {isRenaming ? "Saving..." : "Save"}
                         </button>
@@ -255,29 +255,39 @@ export function ConversationSidebar({
               return (
                 <li
                   key={conversation.id}
-                  className={`group rounded-lg border transition-colors ${
-                    isActive
-                      ? "border-indigo-500/40 bg-indigo-500/10"
-                      : "border-transparent hover:border-zinc-800 hover:bg-zinc-950/60"
-                  }`}
+                  className="group relative py-1 first:pt-0 last:pb-0"
                 >
-                  <div className="flex items-start justify-between gap-1.5 p-2.5">
+                  <div
+                    className={`relative flex items-start justify-between gap-1.5 rounded p-2.5 transition-colors ${
+                      isActive
+                        ? "bg-[var(--bg-periwinkle)]"
+                        : "hover:bg-[var(--bg-surface-muted)]/55"
+                    }`}
+                  >
+                    {isActive ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-[var(--accent-cobalt)]"
+                      />
+                    ) : null}
                     <button
                       type="button"
                       disabled={isSending}
                       aria-current={isActive ? "true" : undefined}
                       onClick={() => onSelectConversation(conversation.id)}
-                      className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                      className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
                     >
                       <p
                         className={`truncate text-xs font-medium ${
-                          isActive ? "text-indigo-200" : "text-zinc-200"
+                          isActive
+                            ? "text-[var(--accent-cobalt-ink)]"
+                            : "text-[var(--text-ink)]"
                         }`}
                         title={conversation.title}
                       >
                         {conversation.title}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                      <p className="mt-0.5 font-mono text-[10px] text-[var(--text-subtle)]">
                         {DATE_TIME_FORMATTER.format(
                           new Date(conversation.updatedAt),
                         )}
@@ -290,7 +300,7 @@ export function ConversationSidebar({
                         disabled={isSending}
                         onClick={() => startRename(conversation)}
                         aria-label={`Rename ${conversation.title}`}
-                        className="rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                        className="rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-ink)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
                       >
                         Rename
                       </button>
@@ -302,7 +312,7 @@ export function ConversationSidebar({
                           setPendingDelete(conversation);
                         }}
                         aria-label={`Delete ${conversation.title}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] transition-colors hover:bg-[var(--status-error-bg)] hover:text-[var(--status-error-text)] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-vermilion)]"
                       >
                         <TrashIcon className="h-3.5 w-3.5" />
                       </button>

@@ -35,13 +35,13 @@ export function RecoveryHashRedirect() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/95 px-6 text-center text-sm text-zinc-200"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-canvas)]/95 px-6 text-center text-sm text-[var(--text-ink)]"
     >
-      <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-900/90 px-6 py-5 shadow-xl">
-        <p className="font-medium text-zinc-100">
+      <div className="space-y-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-5 shadow-[var(--shadow-dialog)]">
+        <p className="font-serif text-base font-medium text-[var(--text-ink)]">
           Opening password reset...
         </p>
-        <p className="text-xs text-zinc-400">
+        <p className="font-mono text-xs text-[var(--text-muted)]">
           Verifying your recovery link securely.
         </p>
       </div>

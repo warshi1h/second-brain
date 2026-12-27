@@ -63,18 +63,18 @@ export function ChatComposer({
   };
 
   return (
-    <div className="border-t border-zinc-800/80 bg-zinc-900/40 p-3.5 sm:p-4">
+    <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] p-3.5 sm:p-4">
       {sendError ? (
         <div
           role="alert"
-          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3.5 py-2 text-xs text-[var(--status-error-text)]"
         >
           <span>{sendError}</span>
           <div className="flex items-center gap-3">
             {isAuthExpired ? (
               <Link
                 href="/login"
-                className="font-medium text-rose-100 underline underline-offset-2 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-vermilion)]"
               >
                 Sign in
               </Link>
@@ -82,7 +82,7 @@ export function ChatComposer({
             <button
               type="button"
               onClick={onDismissSendError}
-              className="font-medium text-rose-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              className="font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
             >
               Dismiss
             </button>
@@ -93,13 +93,13 @@ export function ChatComposer({
       {cancelNotice ? (
         <div
           role="status"
-          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-3.5 py-2 text-xs text-[var(--status-warn-text)]"
         >
           <span>{cancelNotice}</span>
           <button
             type="button"
             onClick={onDismissCancelNotice}
-            className="shrink-0 font-medium text-amber-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="shrink-0 font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
           >
             Dismiss
           </button>
@@ -124,18 +124,20 @@ export function ChatComposer({
                 ? "Ask a question about your PDFs and notes... (Enter to send, Shift+Enter for newline)"
                 : "Ask a question (index PDFs or notes for grounded answers)..."
             }
-            className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full resize-y rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] transition-colors focus:border-[var(--accent-cobalt)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/25 disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col gap-2.5 text-xs text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start sm:gap-3">
             <label
               htmlFor="chat-retrieval-precision"
               className="inline-flex items-center gap-2"
               title="Minimum cosine similarity required for document chunks to be included as grounded sources."
             >
-              <span>Retrieval precision</span>
+              <span className="whitespace-nowrap font-mono text-[11px] uppercase tracking-wider text-[var(--text-subtle)]">
+                Retrieval precision
+              </span>
               <select
                 id="chat-retrieval-precision"
                 name="matchThreshold"
@@ -145,7 +147,7 @@ export function ChatComposer({
                 onChange={(event) =>
                   onMatchThresholdChange(Number(event.target.value))
                 }
-                className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-indigo-500/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60"
+                className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-xs text-[var(--text-ink)] focus:border-[var(--accent-cobalt)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-cobalt)]/25 disabled:opacity-60"
               >
                 {PRECISION_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -155,17 +157,17 @@ export function ChatComposer({
               </select>
             </label>
 
-            <span className="text-[11px] text-zinc-500">
+            <span className="font-mono text-[11px] text-[var(--text-subtle)]">
               {question.length}/{CHAT_QUESTION_MAX_LENGTH}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2">
             {isSending ? (
               <button
                 type="button"
                 onClick={onCancel}
-                className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
               >
                 Stop waiting
               </button>
@@ -175,7 +177,7 @@ export function ChatComposer({
               type="submit"
               disabled={isSending || question.trim().length === 0}
               aria-busy={isSending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-cobalt)] px-3.5 py-1.5 text-xs font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface-muted)]"
             >
               <SparklesIcon className="h-3.5 w-3.5" />
               <span>{isSending ? "Thinking..." : "Send"}</span>

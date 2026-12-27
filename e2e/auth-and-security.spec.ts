@@ -228,4 +228,34 @@ test.describe("Public routes, auth redirects, and live API security guards", () 
 
     expect(pageErrors).toEqual([]);
   });
+
+  test("Warm Paper light theme remains default under OS dark preference and user theme toggle persists", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ colorScheme: "dark" });
+    const page = await context.newPage();
+
+    try {
+      await page.goto("/");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+      const lightBg = await page.evaluate(
+        () => getComputedStyle(document.body).backgroundColor,
+      );
+      expect(lightBg).toBe("rgb(246, 242, 233)"); // #F6F2E9 Warm Paper
+
+      await page.getByRole("button", { name: /switch to dark ink theme/i }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      await page.reload();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      const darkBg = await page.evaluate(
+        () => getComputedStyle(document.body).backgroundColor,
+      );
+      expect(darkBg).toBe("rgb(15, 23, 38)"); // #0F1726 Midnight Ink Dark
+
+      await page.getByRole("button", { name: /switch to light paper theme/i }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    } finally {
+      await context.close();
+    }
+  });
 });

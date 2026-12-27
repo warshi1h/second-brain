@@ -260,7 +260,8 @@ export function getNoteIndexingPresentation(
     case "empty":
       return {
         label: "Empty draft",
-        toneClass: "border-zinc-700/80 bg-zinc-900 text-zinc-400",
+        toneClass:
+          "border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-muted)]",
         description: "Add text to index this note for semantic search and AI chat.",
         canRetry: false,
         canReindex: false,
@@ -268,7 +269,8 @@ export function getNoteIndexingPresentation(
     case "processing":
       return {
         label: "Indexing...",
-        toneClass: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+        toneClass:
+          "border-[var(--status-info-border)] bg-[var(--bg-periwinkle)] text-[var(--accent-cobalt-ink)]",
         description: "Generating 768-dimensional embeddings for this note.",
         canRetry: false,
         canReindex: false,
@@ -279,7 +281,8 @@ export function getNoteIndexingPresentation(
           typeof chunkCount === "number" && chunkCount > 0
             ? `Indexed (${chunkCount} ${chunkCount === 1 ? "chunk" : "chunks"})`
             : "Indexed",
-        toneClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+        toneClass:
+          "border-[var(--accent-citrus-border)] bg-[var(--accent-citrus)] text-[#17243A]",
         description: "Searchable across semantic search and AI Assistant.",
         canRetry: false,
         canReindex: true,
@@ -287,7 +290,8 @@ export function getNoteIndexingPresentation(
     case "failed":
       return {
         label: "Index failed",
-        toneClass: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+        toneClass:
+          "border-[var(--status-error-border)] bg-[var(--status-error-bg)] text-[var(--status-error-text)]",
         description:
           embeddingError?.trim() ||
           "Embedding generation failed. Retry indexing when ready.",
@@ -298,7 +302,8 @@ export function getNoteIndexingPresentation(
     default:
       return {
         label: "Pending index",
-        toneClass: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+        toneClass:
+          "border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]",
         description: "Waiting to generate vector embeddings for this note.",
         canRetry: true,
         canReindex: true,

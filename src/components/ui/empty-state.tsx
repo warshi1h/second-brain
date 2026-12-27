@@ -20,19 +20,19 @@ export function EmptyState({
   actionLabel,
 }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center">
-      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-500/25 bg-indigo-500/10 text-indigo-400">
-        <AppIcon name={icon} className="h-5 w-5" />
-      </div>
+    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-11 text-center">
+      <AppIcon name={icon} className="h-5 w-5 text-[var(--accent-cobalt)]" />
 
       {badge ? (
-        <span className="mt-4 inline-flex items-center rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 text-[11px] font-medium text-zinc-400">
+        <span className="mt-3 inline-flex items-center rounded bg-[var(--bg-surface-muted)] px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
           {badge}
         </span>
       ) : null}
 
-      <h3 className="mt-3 text-sm font-semibold text-zinc-100">{title}</h3>
-      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-zinc-400">
+      <h3 className="mt-3 font-serif text-lg font-medium tracking-tight text-[var(--text-ink)]">
+        {title}
+      </h3>
+      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-[var(--text-muted)]">
         {description}
       </p>
 
@@ -40,7 +40,7 @@ export function EmptyState({
         <div className="mt-5">
           <Link
             href={actionHref}
-            className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="inline-flex items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] hover:text-[var(--accent-cobalt-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
           >
             {actionLabel}
           </Link>

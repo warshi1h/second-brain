@@ -17,17 +17,20 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
 
 export function RecentDocuments({ documents }: RecentDocumentsProps) {
   return (
-    <section aria-labelledby="recent-documents-heading" className="space-y-3">
-      <div className="flex items-center justify-between">
+    <section
+      aria-labelledby="recent-documents-heading"
+      className="min-w-0 space-y-3"
+    >
+      <div className="flex items-center justify-between gap-2">
         <h2
           id="recent-documents-heading"
-          className="text-sm font-semibold tracking-tight text-zinc-200"
+          className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--text-subtle)]"
         >
           Recent Documents
         </h2>
         <Link
           href="/dashboard/library"
-          className="rounded-md px-2 py-1 text-xs font-medium text-indigo-400 transition-colors hover:text-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+          className="rounded px-1.5 py-0.5 text-xs font-medium text-[var(--accent-cobalt-ink)] transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
         >
           Go to My Library →
         </Link>
@@ -42,21 +45,19 @@ export function RecentDocuments({ documents }: RecentDocumentsProps) {
           actionLabel="Upload a PDF"
         />
       ) : (
-        <ul className="divide-y divide-zinc-800/80 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/50">
+        <ul className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           {documents.map((doc) => (
             <li
               key={doc.id}
-              className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5"
+              className="flex min-w-0 items-center justify-between gap-4 px-4 py-4 transition-colors hover:bg-[var(--bg-surface-muted)]/40 sm:px-5"
             >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-indigo-400">
-                  <DocumentIcon className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-zinc-100">
+              <div className="flex min-w-0 items-start gap-3">
+                <DocumentIcon className="mt-1 h-4 w-4 shrink-0 text-[var(--accent-cobalt)]" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="truncate font-serif text-base font-medium text-[var(--text-ink)]">
                     {doc.title}
                   </p>
-                  <p className="truncate text-xs text-zinc-400">
+                  <p className="truncate font-mono text-[11px] text-[var(--text-subtle)]">
                     {doc.fileName} · {formatFileSize(doc.fileSize)}
                     {doc.pageCount !== null
                       ? ` · ${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}`
@@ -69,7 +70,7 @@ export function RecentDocuments({ documents }: RecentDocumentsProps) {
                 </div>
               </div>
 
-              <span className="shrink-0 rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 text-[11px] font-medium capitalize text-zinc-300">
+              <span className="shrink-0 rounded bg-[var(--status-ready-bg)] px-2 py-0.5 font-mono text-[10px] font-medium capitalize text-[var(--status-ready-text)]">
                 {doc.status}
               </span>
             </li>

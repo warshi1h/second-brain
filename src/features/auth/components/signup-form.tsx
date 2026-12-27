@@ -16,10 +16,12 @@ export function SignupForm() {
       <div className="space-y-4">
         <div
           role="status"
-          className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-sm leading-relaxed text-indigo-100"
+          className="rounded-md border border-[var(--status-info-border)] bg-[var(--bg-periwinkle)] px-4 py-3 text-sm leading-relaxed text-[var(--text-ink)]"
         >
-          <p className="font-medium text-indigo-300">Confirm your email</p>
-          <p className="mt-1 text-zinc-300">{state.message}</p>
+          <p className="font-semibold text-[var(--accent-cobalt-ink)]">
+            Confirm your email
+          </p>
+          <p className="mt-1 text-[var(--text-muted)]">{state.message}</p>
         </div>
 
         <ResendConfirmationPanel email={state.email} />
@@ -32,7 +34,7 @@ export function SignupForm() {
       {state.status === "error" && state.message ? (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"
+          className="rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3.5 py-2.5 text-sm text-[var(--status-error-text)]"
         >
           {state.message}
         </div>
@@ -42,7 +44,7 @@ export function SignupForm() {
         <div className="space-y-1.5">
           <label
             htmlFor="signup-email"
-            className="block text-sm font-medium text-zinc-200"
+            className="block text-sm font-medium text-[var(--text-ink)]"
           >
             Email
           </label>
@@ -58,10 +60,13 @@ export function SignupForm() {
               state.fieldErrors?.email ? "signup-email-error" : undefined
             }
             placeholder="you@example.com"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] transition-colors focus-visible:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]/35"
           />
           {state.fieldErrors?.email ? (
-            <p id="signup-email-error" className="text-xs text-rose-400">
+            <p
+              id="signup-email-error"
+              className="text-xs font-medium text-[var(--status-error-text)]"
+            >
               {state.fieldErrors.email}
             </p>
           ) : null}
@@ -70,7 +75,7 @@ export function SignupForm() {
         <div className="space-y-1.5">
           <label
             htmlFor="signup-password"
-            className="block text-sm font-medium text-zinc-200"
+            className="block text-sm font-medium text-[var(--text-ink)]"
           >
             Password
           </label>
@@ -88,14 +93,20 @@ export function SignupForm() {
                 : "signup-password-hint"
             }
             placeholder="At least 8 characters"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] transition-colors focus-visible:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]/35"
           />
           {state.fieldErrors?.password ? (
-            <p id="signup-password-error" className="text-xs text-rose-400">
+            <p
+              id="signup-password-error"
+              className="text-xs font-medium text-[var(--status-error-text)]"
+            >
               {state.fieldErrors.password}
             </p>
           ) : (
-            <p id="signup-password-hint" className="text-xs text-zinc-500">
+            <p
+              id="signup-password-hint"
+              className="font-mono text-[11px] text-[var(--text-subtle)]"
+            >
               Must be at least 8 characters.
             </p>
           )}
@@ -104,7 +115,7 @@ export function SignupForm() {
         <div className="space-y-1.5">
           <label
             htmlFor="signup-confirm-password"
-            className="block text-sm font-medium text-zinc-200"
+            className="block text-sm font-medium text-[var(--text-ink)]"
           >
             Confirm password
           </label>
@@ -122,12 +133,12 @@ export function SignupForm() {
                 : undefined
             }
             placeholder="Re-enter your password"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] transition-colors focus-visible:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]/35"
           />
           {state.fieldErrors?.confirmPassword ? (
             <p
               id="signup-confirm-password-error"
-              className="text-xs text-rose-400"
+              className="text-xs font-medium text-[var(--status-error-text)]"
             >
               {state.fieldErrors.confirmPassword}
             </p>
@@ -138,7 +149,7 @@ export function SignupForm() {
           type="submit"
           disabled={isPending}
           aria-busy={isPending}
-          className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+          className="inline-flex w-full items-center justify-center rounded-md bg-[var(--accent-cobalt)] px-4 py-2.5 text-sm font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
         >
           {isPending ? "Creating account..." : "Create account"}
         </button>

@@ -15,7 +15,7 @@ export function ForgotPasswordForm() {
       {state.status === "error" && state.message ? (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"
+          className="rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3.5 py-2.5 text-sm text-[var(--status-error-text)]"
         >
           {state.message}
         </div>
@@ -24,10 +24,10 @@ export function ForgotPasswordForm() {
       {state.status === "success" && state.message ? (
         <div
           role="status"
-          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-3 text-sm leading-relaxed text-emerald-100"
+          className="rounded-md border border-[var(--status-ready-border)] bg-[var(--status-ready-bg)] px-3.5 py-3 text-sm leading-relaxed text-[var(--status-ready-text)]"
         >
-          <p className="font-medium text-emerald-300">Check your inbox</p>
-          <p className="mt-1 text-zinc-300">{state.message}</p>
+          <p className="font-semibold">Check your inbox</p>
+          <p className="mt-1 opacity-90">{state.message}</p>
         </div>
       ) : null}
 
@@ -35,7 +35,7 @@ export function ForgotPasswordForm() {
         <div className="space-y-1.5">
           <label
             htmlFor="forgot-password-email"
-            className="block text-sm font-medium text-zinc-200"
+            className="block text-sm font-medium text-[var(--text-ink)]"
           >
             Email
           </label>
@@ -53,14 +53,20 @@ export function ForgotPasswordForm() {
                 : "forgot-password-email-hint"
             }
             placeholder="you@example.com"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 transition-colors focus-visible:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm text-[var(--text-ink)] placeholder:text-[var(--text-subtle)] transition-colors focus-visible:border-[var(--accent-cobalt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]/35"
           />
           {state.fieldErrors?.email ? (
-            <p id="forgot-password-email-error" className="text-xs text-rose-400">
+            <p
+              id="forgot-password-email-error"
+              className="text-xs font-medium text-[var(--status-error-text)]"
+            >
               {state.fieldErrors.email}
             </p>
           ) : (
-            <p id="forgot-password-email-hint" className="text-xs text-zinc-500">
+            <p
+              id="forgot-password-email-hint"
+              className="font-mono text-[11px] text-[var(--text-subtle)]"
+            >
               We will send a secure link to choose a new password.
             </p>
           )}
@@ -70,7 +76,7 @@ export function ForgotPasswordForm() {
           type="submit"
           disabled={isPending}
           aria-busy={isPending}
-          className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+          className="inline-flex w-full items-center justify-center rounded-md bg-[var(--accent-cobalt)] px-4 py-2.5 text-sm font-medium text-[#FDFBF7] transition-colors hover:bg-[var(--accent-cobalt-hover)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
         >
           {isPending ? "Sending reset link..." : "Send reset link"}
         </button>

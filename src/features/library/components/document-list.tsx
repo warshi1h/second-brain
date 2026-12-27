@@ -28,17 +28,25 @@ interface DocumentListProps {
 }
 
 const STATUS_BADGE_CLASSES: Record<DocumentStatus, string> = {
-  ready: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
-  uploading: "border-indigo-500/25 bg-indigo-500/10 text-indigo-300",
-  processing: "border-amber-500/25 bg-amber-500/10 text-amber-300",
-  failed: "border-rose-500/25 bg-rose-500/10 text-rose-300",
+  ready:
+    "border-[var(--status-ready-border)] bg-[var(--status-ready-bg)] text-[var(--status-ready-text)]",
+  uploading:
+    "border-[var(--status-info-border)] bg-[var(--bg-periwinkle)] text-[var(--accent-cobalt-ink)]",
+  processing:
+    "border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]",
+  failed:
+    "border-[var(--status-error-border)] bg-[var(--status-error-bg)] text-[var(--status-error-text)]",
 };
 
 const EMBEDDING_BADGE_CLASSES: Record<EmbeddingStatus, string> = {
-  ready: "border-sky-500/25 bg-sky-500/10 text-sky-300",
-  pending: "border-amber-500/25 bg-amber-500/10 text-amber-300",
-  processing: "border-indigo-500/25 bg-indigo-500/10 text-indigo-300",
-  failed: "border-rose-500/25 bg-rose-500/10 text-rose-300",
+  ready:
+    "border-[var(--accent-citrus-border)] bg-[var(--accent-citrus)] text-[#17243A]",
+  pending:
+    "border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] text-[var(--status-warn-text)]",
+  processing:
+    "border-[var(--status-info-border)] bg-[var(--bg-periwinkle)] text-[var(--accent-cobalt-ink)]",
+  failed:
+    "border-[var(--status-error-border)] bg-[var(--status-error-bg)] text-[var(--status-error-text)]",
 };
 
 const EMBEDDING_STATUS_LABELS: Record<EmbeddingStatus, string> = {
@@ -236,7 +244,7 @@ export function DocumentList({
       <div className="flex items-center justify-between">
         <h2
           id="library-documents-heading"
-          className="text-sm font-semibold tracking-tight text-zinc-200"
+          className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--text-subtle)]"
         >
           Your Documents ({documents.length})
         </h2>
@@ -245,7 +253,7 @@ export function DocumentList({
       {actionError ? (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200"
+          className="rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-4 py-2.5 text-xs text-[var(--status-error-text)]"
         >
           {actionError}
         </div>
@@ -254,13 +262,13 @@ export function DocumentList({
       {actionWarning ? (
         <div
           role="status"
-          className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200"
+          className="flex items-start justify-between gap-3 rounded-md border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-4 py-2.5 text-xs text-[var(--status-warn-text)]"
         >
           <span>{actionWarning}</span>
           <button
             type="button"
             onClick={() => setActionWarning(null)}
-            className="shrink-0 font-medium text-amber-300 hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            className="shrink-0 font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)]"
           >
             Dismiss
           </button>
@@ -274,7 +282,7 @@ export function DocumentList({
           description="Upload your first PDF above to store it privately in your Second Brain library."
         />
       ) : (
-        <ul className="divide-y divide-zinc-800/80 overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-900/50">
+        <ul className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           {documents.map((doc) => {
             const isExtracting =
               doc.status === "processing" || processingDocId === doc.id;
@@ -311,32 +319,30 @@ export function DocumentList({
                 tabIndex={-1}
                 className={`flex flex-col gap-4 p-4 transition-colors focus:outline-none sm:flex-row sm:items-center sm:justify-between sm:px-5 ${
                   isHighlighted
-                    ? "bg-indigo-500/10 ring-1 ring-inset ring-indigo-400/50"
-                    : ""
+                    ? "bg-[var(--bg-periwinkle)] ring-1 ring-inset ring-[var(--accent-cobalt)]/50"
+                    : "hover:bg-[var(--bg-surface-muted)]/35"
                 }`}
               >
-                <div className="flex min-w-0 items-start gap-3.5">
-                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-indigo-400">
-                    <DocumentIcon className="h-4 w-4" />
-                  </span>
+                <div className="flex min-w-0 items-start gap-3">
+                  <DocumentIcon className="mt-1 h-4 w-4 shrink-0 text-[var(--accent-cobalt)]" />
 
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium text-zinc-100">
+                      <p className="truncate font-serif text-base font-medium text-[var(--text-ink)]">
                         {doc.title}
                       </p>
                       <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium capitalize ${STATUS_BADGE_CLASSES[effectiveStatus]}`}
+                        className={`inline-flex items-center rounded px-2 py-0.5 font-mono text-[10px] font-medium capitalize ${STATUS_BADGE_CLASSES[effectiveStatus]}`}
                       >
                         {effectiveStatus}
                       </span>
                       {needsInitialExtraction ? (
-                        <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                        <span className="inline-flex items-center rounded bg-[var(--status-warn-bg)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--status-warn-text)]">
                           Text not extracted
                         </span>
                       ) : isReady && doc.pageCount !== null ? (
                         <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${EMBEDDING_BADGE_CLASSES[effectiveEmbeddingStatus]}`}
+                          className={`inline-flex items-center rounded px-2 py-0.5 font-mono text-[10px] font-medium ${EMBEDDING_BADGE_CLASSES[effectiveEmbeddingStatus]}`}
                         >
                           {effectiveEmbeddingStatus === "processing" &&
                           activeProgress
@@ -346,7 +352,7 @@ export function DocumentList({
                       ) : null}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] text-[var(--text-subtle)]">
                       <span className="truncate">{doc.fileName}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatFileSize(doc.fileSize)}</span>
@@ -375,7 +381,7 @@ export function DocumentList({
                     </div>
 
                     {effectiveStatus === "failed" && doc.errorMessage ? (
-                      <p className="text-xs text-rose-400">
+                      <p className="text-xs font-medium text-[var(--status-error-text)]">
                         {doc.errorMessage}
                       </p>
                     ) : null}
@@ -383,7 +389,7 @@ export function DocumentList({
                     {isReady &&
                     effectiveEmbeddingStatus === "failed" &&
                     doc.embeddingError ? (
-                      <p className="text-xs text-rose-400">
+                      <p className="text-xs font-medium text-[var(--status-error-text)]">
                         {doc.embeddingError}
                       </p>
                     ) : null}
@@ -401,7 +407,7 @@ export function DocumentList({
                           ? `Retry extraction for ${doc.title}`
                           : `Extract text for ${doc.title}`
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--status-info-border)] bg-[var(--bg-periwinkle)] px-3 py-1.5 text-xs font-medium text-[var(--accent-cobalt-ink)] transition-colors hover:bg-[var(--bg-periwinkle-strong)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                     >
                       <RefreshIcon className="h-3.5 w-3.5" />
                       <span>
@@ -422,7 +428,7 @@ export function DocumentList({
                           ? `Retry embeddings for ${doc.title}`
                           : `Generate embeddings for ${doc.title}`
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 transition-colors hover:border-sky-400/50 hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent-citrus-border)] bg-[var(--accent-citrus)] px-3 py-1.5 text-xs font-semibold text-[#17243A] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                     >
                       <RefreshIcon className="h-3.5 w-3.5" />
                       <span>
@@ -438,7 +444,7 @@ export function DocumentList({
                     disabled={!isReady || loadingDocId === doc.id || isExtracting}
                     onClick={() => handleOpenSignedUrl(doc, false)}
                     aria-label={`View ${doc.title}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                   >
                     <ExternalLinkIcon className="h-3.5 w-3.5" />
                     <span>View</span>
@@ -449,7 +455,7 @@ export function DocumentList({
                     disabled={!isReady || loadingDocId === doc.id || isExtracting}
                     onClick={() => handleOpenSignedUrl(doc, true)}
                     aria-label={`Download ${doc.title}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--accent-cobalt)] hover:bg-[var(--bg-periwinkle)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-cobalt)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                   >
                     <DownloadIcon className="h-3.5 w-3.5" />
                     <span>Download</span>
@@ -463,7 +469,7 @@ export function DocumentList({
                       setPendingDelete(doc);
                     }}
                     aria-label={`Delete ${doc.title}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition-colors hover:border-rose-400/50 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-3 py-1.5 text-xs font-medium text-[var(--status-error-text)] transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-vermilion)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                   >
                     <TrashIcon className="h-3.5 w-3.5" />
                     <span>Delete</span>
