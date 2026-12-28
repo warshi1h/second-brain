@@ -32,11 +32,17 @@ export const CHAT_GENERATION_MAX_OUTPUT_TOKENS = 1_536 as const;
 /** Per-attempt timeout for Gemini answer generation (ms) */
 export const CHAT_GENERATION_TIMEOUT_MS = 25_000 as const;
 
-/** Overall retry deadline budget for Gemini answer generation (ms) */
+/** Standalone generation retry deadline cap when invoked without a caller-supplied deadline (ms) */
 export const CHAT_GENERATION_DEADLINE_MS = 40_000 as const;
 
-/** Maximum retries for transient Gemini generation failures */
-export const CHAT_GENERATION_MAX_RETRIES = 1 as const;
+/**
+ * Shared execution budget for the entire RAG AI pipeline inside `POST /api/ai/ask` (ms),
+ * leaving ~10s headroom under the 60s Vercel serverless ceiling for DB persistence & response.
+ */
+export const CHAT_REQUEST_TOTAL_BUDGET_MS = 50_000 as const;
+
+/** Maximum retries for transient Gemini generation failures (3 total attempts) */
+export const CHAT_GENERATION_MAX_RETRIES = 2 as const;
 
 export const NO_RELEVANT_DOCUMENTS_RESPONSE =
   "I could not find relevant passages in your indexed documents to answer that question. Make sure your PDFs have been extracted and indexed in My Library, or try rephrasing your question with more specific terms from your documents." as const;

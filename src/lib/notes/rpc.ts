@@ -734,6 +734,13 @@ export function classifyNoteEmbeddingError(
         code: "EMBEDDING_UNAVAILABLE",
         error: "Note indexing is currently unavailable on the server.",
       };
+    case "AUTH_ERROR":
+      return {
+        status: 503,
+        code: "EMBEDDING_UNAVAILABLE",
+        error:
+          "Note indexing authentication or permission configuration error.",
+      };
     case "RATE_LIMITED":
       return {
         status: 429,

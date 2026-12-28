@@ -34,10 +34,55 @@ export function createGeminiClient(): GoogleGenAI {
   }
 }
 
-function delay(ms: number): Promise<void> {
+function delay(ms: number, abortSignal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || abortSignal?.aborted) {
+    return Promise.resolve();
+  }
+
   return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+function throwIfAborted(
+  abortSignal: AbortSignal | undefined,
+  opType: GeminiOperationType,
+  modelName: string,
+  attemptNumber: number,
+): void {
+  if (!abortSignal?.aborted) {
+    return;
+  }
+
+  const abortClassified = classifyGeminiApiError(
+    abortSignal.reason ?? new DOMException("Aborted", "AbortError"),
+    opType,
+  );
+  console.error(
+    "[Gemini]",
+    JSON.stringify(
+      buildGeminiDiagnosticLog({
+        operation: opType,
+        model: modelName,
+        attempt: attemptNumber,
+        durationMs: 0,
+        rawError: abortSignal.reason ?? abortClassified,
+        classifiedError: abortClassified,
+        overrideCauseCode: "CLIENT_ABORTED",
+      }),
+    ),
+  );
+  throw abortClassified;
 }
 
 export async function runGeminiWithRetries<T>(
@@ -58,31 +103,12 @@ export async function runGeminiWithRetries<T>(
     options.requestTimeoutMs ?? EMBEDDING_BATCH_TIMEOUT_MS;
   const opType: GeminiOperationType = options.operationType ?? "embedding";
   const modelName = options.model ?? "unknown";
+  const minAttemptReserveMs = opType === "generation" ? 2_000 : 1_000;
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const attemptNumber = attempt + 1;
 
-    if (options.abortSignal?.aborted) {
-      const abortClassified = classifyGeminiApiError(
-        options.abortSignal.reason ?? new DOMException("Aborted", "AbortError"),
-        opType,
-      );
-      console.error(
-        "[Gemini]",
-        JSON.stringify(
-          buildGeminiDiagnosticLog({
-            operation: opType,
-            model: modelName,
-            attempt: attemptNumber,
-            durationMs: 0,
-            rawError: options.abortSignal.reason ?? abortClassified,
-            classifiedError: abortClassified,
-            overrideCauseCode: "CLIENT_ABORTED",
-          }),
-        ),
-      );
-      throw abortClassified;
-    }
+    throwIfAborted(options.abortSignal, opType, modelName, attemptNumber);
 
     const remainingMs = options.deadlineMs - Date.now();
     if (remainingMs <= 500) {
@@ -136,6 +162,9 @@ export async function runGeminiWithRetries<T>(
             durationMs,
             rawError: error,
             classifiedError: classified,
+            overrideCauseCode: options.abortSignal?.aborted
+              ? "CLIENT_ABORTED"
+              : undefined,
           }),
         ),
       );
@@ -149,11 +178,12 @@ export async function runGeminiWithRetries<T>(
       }
 
       const waitMs = computeRetryBackoffMs(attempt, classified.retryAfterMs);
-      if (Date.now() + waitMs + 1_000 >= options.deadlineMs) {
+      if (Date.now() + waitMs + minAttemptReserveMs >= options.deadlineMs) {
         throw classified;
       }
 
-      await delay(waitMs);
+      await delay(waitMs, options.abortSignal);
+      throwIfAborted(options.abortSignal, opType, modelName, attemptNumber + 1);
     }
   }
 

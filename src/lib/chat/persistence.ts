@@ -255,6 +255,12 @@ export function classifyChatGenerationError(
         code: "AI_UNAVAILABLE",
         error: "AI chat is currently unavailable on the server.",
       };
+    case "AUTH_ERROR":
+      return {
+        status: 503,
+        code: "AI_UNAVAILABLE",
+        error: "AI service authentication or permission configuration error.",
+      };
     case "RATE_LIMITED":
       return {
         status: 429,

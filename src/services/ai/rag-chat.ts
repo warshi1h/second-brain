@@ -1,6 +1,11 @@
 import "server-only";
 
-import { CHAT_HISTORY_CONTEXT_LIMIT } from "@/lib/chat/constants";
+import {
+  CHAT_GENERATION_DEADLINE_MS,
+  CHAT_HISTORY_CONTEXT_LIMIT,
+  CHAT_REQUEST_TOTAL_BUDGET_MS,
+} from "@/lib/chat/constants";
+import { SEARCH_QUERY_EMBEDDING_DEADLINE_MS } from "@/lib/search/constants";
 import {
   buildMessageSourceInsertPayloads,
   buildSequentialMessageTimestamps,
@@ -48,9 +53,14 @@ export async function askRagAssistant(
   input: AskChatInput,
   options?: {
     readonly context?: AuthenticatedChatContext | null;
+    readonly deadlineMs?: number;
     readonly abortSignal?: AbortSignal;
   },
 ): Promise<ChatServiceResult<AskChatResponse>> {
+  const requestStartMs = Date.now();
+  const sharedDeadlineMs =
+    options?.deadlineMs ?? requestStartMs + CHAT_REQUEST_TOTAL_BUDGET_MS;
+
   const context =
     options?.context === undefined
       ? await getAuthenticatedContext()
@@ -126,13 +136,22 @@ export async function askRagAssistant(
     );
   }
 
+  const searchDeadlineMs = Math.min(
+    Date.now() + SEARCH_QUERY_EMBEDDING_DEADLINE_MS,
+    sharedDeadlineMs,
+  );
+
   const searchResult = await searchUserDocuments(
     {
       query: question,
       matchThreshold,
       matchCount,
     },
-    { context },
+    {
+      context,
+      deadlineMs: searchDeadlineMs,
+      abortSignal: options?.abortSignal,
+    },
   );
 
   if (!searchResult.ok) {
@@ -147,10 +166,15 @@ export async function askRagAssistant(
     assistantText = buildInsufficientEvidenceResponse();
   } else {
     try {
+      const generationDeadlineMs = Math.min(
+        Date.now() + CHAT_GENERATION_DEADLINE_MS,
+        sharedDeadlineMs,
+      );
       const generated = await generateRagAnswer({
         question,
         citations,
         history,
+        deadlineMs: generationDeadlineMs,
         abortSignal: options?.abortSignal,
       });
       assistantText = generated.answer;

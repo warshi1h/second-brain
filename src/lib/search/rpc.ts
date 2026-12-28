@@ -99,6 +99,13 @@ export function classifySearchEmbeddingError(
         code: "EMBEDDING_UNAVAILABLE",
         error: "Semantic search is currently unavailable on the server.",
       };
+    case "AUTH_ERROR":
+      return {
+        status: 503,
+        code: "EMBEDDING_UNAVAILABLE",
+        error:
+          "Semantic search authentication or permission configuration error.",
+      };
     case "RATE_LIMITED":
       return {
         status: 429,

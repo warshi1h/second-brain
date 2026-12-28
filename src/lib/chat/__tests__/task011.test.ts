@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SearchMatch } from "../../../types/search";
+import * as geminiValidation from "../../gemini/validation";
 import {
   buildGeminiDiagnosticLog,
   classifyGeminiApiError,
@@ -32,10 +33,13 @@ import {
   CHAT_DEFAULT_MATCH_COUNT,
   CHAT_DEFAULT_MATCH_THRESHOLD,
   CHAT_DEFAULT_MODEL,
+  CHAT_GENERATION_DEADLINE_MS,
+  CHAT_GENERATION_MAX_RETRIES,
   CHAT_HISTORY_CONTEXT_LIMIT,
   CHAT_MAX_MATCH_COUNT,
   CHAT_QUESTION_MAX_LENGTH,
   CHAT_QUESTION_MIN_LENGTH,
+  CHAT_REQUEST_TOTAL_BUDGET_MS,
   CONVERSATION_TITLE_MAX_LENGTH,
   DEFAULT_CONVERSATION_TITLE,
   NO_RELEVANT_DOCUMENTS_RESPONSE,
@@ -75,6 +79,9 @@ function makeMatch(overrides: Partial<SearchMatch> = {}): SearchMatch {
 
 test("chat constants define defaults, grounding prompt, and default model", () => {
   assert.equal(CHAT_DEFAULT_MODEL, "gemini-3.8-flash");
+  assert.equal(CHAT_GENERATION_MAX_RETRIES, 2);
+  assert.equal(CHAT_GENERATION_DEADLINE_MS, 40_000);
+  assert.equal(CHAT_REQUEST_TOTAL_BUDGET_MS, 50_000);
   assert.equal(CHAT_QUESTION_MIN_LENGTH, 2);
   assert.equal(CHAT_QUESTION_MAX_LENGTH, 2_000);
   assert.equal(CHAT_DEFAULT_MATCH_THRESHOLD, 0.45);
@@ -460,6 +467,18 @@ test("chat search, generation, and database error classifiers map codes safely",
     ).status,
     503,
   );
+  const authFailure = classifyChatGenerationError(
+    new GeminiEmbeddingError({
+      code: "AUTH_ERROR",
+      message: "invalid credentials",
+      retryable: false,
+      httpStatus: 502,
+    }),
+  );
+  assert.equal(authFailure.status, 503);
+  assert.equal(authFailure.code, "AI_UNAVAILABLE");
+  assert.match(authFailure.error, /authentication/i);
+  assert.doesNotMatch(authFailure.error, /temporarily unavailable/i);
   assert.equal(
     classifyChatGenerationError(
       new GeminiEmbeddingError({
@@ -764,9 +783,47 @@ test("classifyGeminiApiError distinguishes 429, 500, 503, 504, auth, invalid req
   assert.match(err503.message, /embedding service/i);
 
   const auth401 = classifyGeminiApiError({ status: 401 }, "generation");
-  assert.equal(auth401.code, "INVALID_REQUEST");
+  assert.equal(auth401.code, "AUTH_ERROR");
   assert.equal(auth401.retryable, false);
   assert.equal(auth401.httpStatus, 502);
+
+  const auth403 = classifyGeminiApiError(
+    {
+      status: 403,
+      message: JSON.stringify({
+        error: {
+          code: 403,
+          message: "API key not valid",
+          status: "PERMISSION_DENIED",
+        },
+      }),
+    },
+    "generation",
+  );
+  assert.equal(auth403.code, "AUTH_ERROR");
+  assert.equal(auth403.retryable, false);
+
+  const statusBeatsText503 = classifyGeminiApiError(
+    {
+      status: 503,
+      message: "Backend timeout exceeded while scheduling",
+    },
+    "generation",
+  );
+  assert.equal(statusBeatsText503.code, "TRANSIENT_API_ERROR");
+  assert.equal(statusBeatsText503.retryable, true);
+  assert.equal(statusBeatsText503.httpStatus, 502);
+
+  const statusBeatsText400 = classifyGeminiApiError(
+    {
+      status: 400,
+      message: "invalid payload mentioning rate limit",
+    },
+    "generation",
+  );
+  assert.equal(statusBeatsText400.code, "INVALID_REQUEST");
+  assert.equal(statusBeatsText400.retryable, false);
+  assert.equal(statusBeatsText400.httpStatus, 422);
 
   const invalid404 = classifyGeminiApiError(
     { status: 404, message: "model not found" },
@@ -814,6 +871,7 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
     "errorCategory",
     "errorName",
     "event",
+    "googleErrorStatus",
     "httpStatus",
     "model",
     "operation",
@@ -825,6 +883,7 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
   assert.equal(entry.attempt, 1);
   assert.equal(entry.durationMs, 1235);
   assert.equal(entry.httpStatus, 503);
+  assert.equal(entry.googleErrorStatus, null);
   assert.equal(entry.errorName, "TypeError");
   assert.equal(entry.errorCategory, "TIMEOUT");
   assert.equal(entry.causeCode, "UND_ERR_CONNECT_TIMEOUT");
@@ -834,6 +893,37 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
   assert.ok(!serialized.includes("BSGS"));
   assert.ok(!serialized.includes("0.12"));
   assert.ok(!serialized.includes("Bearer"));
+
+  const apiError = Object.assign(
+    new Error(
+      JSON.stringify({
+        error: {
+          code: 503,
+          status: "UNAVAILABLE",
+          message: `High demand for prompt ${userQuestion} key=${secretToken}`,
+        },
+      }),
+    ),
+    { name: "ApiError", status: 503 },
+  );
+  const apiClassified = classifyGeminiApiError(apiError, "generation");
+  const apiEntry = buildGeminiDiagnosticLog({
+    operation: "generation",
+    model: "gemini-3.8-flash",
+    attempt: 2,
+    durationMs: 412,
+    rawError: apiError,
+    classifiedError: apiClassified,
+  });
+  assert.equal(apiEntry.httpStatus, 503);
+  assert.equal(apiEntry.googleErrorStatus, "UNAVAILABLE");
+  assert.equal(apiEntry.errorCategory, "TRANSIENT_API_ERROR");
+  assert.equal(apiEntry.retryable, true);
+  assert.equal(apiEntry.attempt, 2);
+  assert.equal(apiEntry.durationMs, 412);
+  const serializedApi = JSON.stringify(apiEntry);
+  assert.ok(!serializedApi.includes(secretToken));
+  assert.ok(!serializedApi.includes("BSGS"));
 });
 
 test("RAG prompt, citations, and ChatMessageList distinguish PDF and Note sources cleanly", async () => {
@@ -1032,4 +1122,458 @@ test("RAG prompt, citations, and ChatMessageList distinguish PDF and Note source
   assert.match(html, /Open note/);
   assert.match(html, /Note unavailable/);
   assert.match(html, /referenced document or note may have been deleted/i);
+});
+
+test("Gemini generation retries, backoff/Retry-After, permanent errors, cancellation, shared deadlines, and sanitized logs", async () => {
+  const Module = await import("node:module");
+  const path = await import("node:path");
+
+  const prevApiKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "unit-test-secret-key-do-not-log";
+
+  const nodeModule = Module.default as unknown as {
+    _resolveFilename: (
+      request: string,
+      parent: unknown,
+      isMain: boolean,
+      options: unknown,
+    ) => string;
+  };
+  const originalResolve = nodeModule._resolveFilename;
+  nodeModule._resolveFilename = function resolveWithAlias(
+    request: string,
+    parent: unknown,
+    isMain: boolean,
+    options: unknown,
+  ): string {
+    if (request === "server-only") {
+      return path.resolve(process.cwd(), "src/types/chat.ts");
+    }
+    if (request.startsWith("@/")) {
+      return originalResolve.call(
+        this,
+        path.resolve(process.cwd(), "src", request.slice(2)),
+        parent,
+        isMain,
+        options,
+      );
+    }
+    return originalResolve.call(this, request, parent, isMain, options);
+  };
+
+  const googleGenAiPath = require.resolve("@google/genai");
+  const originalGoogleGenAiCache = require.cache[googleGenAiPath];
+
+  let nextGenerateHandlers: Array<
+    (args: { config?: { abortSignal?: AbortSignal } }) => Promise<{
+      text?: string;
+      candidates?: Array<{ finishReason?: string }>;
+    }>
+  > = [];
+
+  require.cache[googleGenAiPath] = {
+    id: googleGenAiPath,
+    filename: googleGenAiPath,
+    loaded: true,
+    exports: {
+      GoogleGenAI: class MockGoogleGenAI {
+        models = {
+          countTokens: async () => ({ totalTokens: 5 }),
+          embedContent: async () => ({
+            embeddings: [
+              {
+                values: Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0)),
+              },
+            ],
+          }),
+          generateContent: async (args: {
+            config?: { abortSignal?: AbortSignal };
+          }) => {
+            const handler = nextGenerateHandlers.shift();
+            if (!handler) {
+              throw new Error("No mock generateContent handler queued.");
+            }
+            return handler(args);
+          },
+        };
+      },
+    },
+  } as unknown as NodeJS.Module;
+
+  const clientPath = path.resolve(process.cwd(), "src/lib/gemini/client.ts");
+  const genPath = path.resolve(process.cwd(), "src/lib/gemini/generation.ts");
+  const ragPath = path.resolve(process.cwd(), "src/services/ai/rag-chat.ts");
+  const embPath = path.resolve(process.cwd(), "src/lib/gemini/embeddings.ts");
+  const validationPath = path.resolve(
+    process.cwd(),
+    "src/lib/gemini/validation.ts",
+  );
+  const originalValidationCache = require.cache[validationPath];
+  require.cache[validationPath] = {
+    id: validationPath,
+    filename: validationPath,
+    loaded: true,
+    exports: geminiValidation,
+  } as unknown as NodeJS.Module;
+  delete require.cache[clientPath];
+  delete require.cache[genPath];
+  delete require.cache[ragPath];
+  delete require.cache[embPath];
+
+  const originalConsoleError = console.error;
+  const loggedLines: string[] = [];
+  console.error = (...args: unknown[]) => {
+    loggedLines.push(args.map((a) => String(a)).join(" "));
+  };
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { runGeminiWithRetries } = require(clientPath) as typeof import("../../gemini/client");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { generateRagAnswer } = require(genPath) as typeof import("../../gemini/generation");
+
+    const sampleCitation = {
+      ...toChatCitations([makeMatch()])[0]!,
+    };
+
+    // 1. 503 followed by successful retry
+    loggedLines.length = 0;
+    nextGenerateHandlers = [
+      async () => {
+        throw Object.assign(
+          new Error(
+            JSON.stringify({
+              error: {
+                code: 503,
+                status: "UNAVAILABLE",
+                message: "Model overloaded; prompt secret_user_doc_text",
+              },
+            }),
+          ),
+          { name: "ApiError", status: 503 },
+        );
+      },
+      async () => ({
+        text: "Recovered after one 503 [Source 1].",
+        candidates: [{ finishReason: "STOP" }],
+      }),
+    ];
+    const okAfterOne = await generateRagAnswer({
+      question: "Explain CPU slices?",
+      citations: [sampleCitation],
+    });
+    assert.equal(okAfterOne.answer, "Recovered after one 503 [Source 1].");
+    assert.equal(loggedLines.length, 1);
+    const parsedLog1 = JSON.parse(
+      loggedLines[0]!.replace(/^\[Gemini\]\s*/, ""),
+    ) as Record<string, unknown>;
+    assert.equal(parsedLog1.httpStatus, 503);
+    assert.equal(parsedLog1.googleErrorStatus, "UNAVAILABLE");
+    assert.equal(parsedLog1.errorCategory, "TRANSIENT_API_ERROR");
+    assert.equal(parsedLog1.attempt, 1);
+    assert.equal(parsedLog1.retryable, true);
+    assert.ok(!loggedLines[0]!.includes("secret_user_doc_text"));
+    assert.ok(!loggedLines[0]!.includes("unit-test-secret-key"));
+
+    // 2. Two consecutive 503 failures followed by 3rd attempt success (CHAT_GENERATION_MAX_RETRIES = 2)
+    loggedLines.length = 0;
+    const make503 = () =>
+      Object.assign(
+        new Error(
+          JSON.stringify({
+            error: {
+              code: 503,
+              status: "UNAVAILABLE",
+              message: "Temporary spike",
+            },
+          }),
+        ),
+        { name: "ApiError", status: 503 },
+      );
+    nextGenerateHandlers = [
+      async () => {
+        throw make503();
+      },
+      async () => {
+        throw make503();
+      },
+      async () => ({
+        text: "Succeeded on 3rd attempt [Source 1].",
+        candidates: [{ finishReason: "STOP" }],
+      }),
+    ];
+    const okAfterTwo = await generateRagAnswer({
+      question: "Explain CPU slices?",
+      citations: [sampleCitation],
+    });
+    assert.equal(okAfterTwo.answer, "Succeeded on 3rd attempt [Source 1].");
+    assert.equal(loggedLines.length, 2);
+
+    // 3. Exhausted retries (3 consecutive 503 failures -> 3 logged attempts)
+    loggedLines.length = 0;
+    nextGenerateHandlers = [
+      async () => {
+        throw make503();
+      },
+      async () => {
+        throw make503();
+      },
+      async () => {
+        throw make503();
+      },
+    ];
+    await assert.rejects(
+      () =>
+        generateRagAnswer({
+          question: "Explain CPU slices?",
+          citations: [sampleCitation],
+        }),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError &&
+        err.code === "TRANSIENT_API_ERROR" &&
+        err.retryable === true,
+    );
+    assert.equal(loggedLines.length, 3);
+    assert.deepEqual(
+      loggedLines.map(
+        (line) =>
+          (
+            JSON.parse(line.replace(/^\[Gemini\]\s*/, "")) as {
+              attempt: number;
+            }
+          ).attempt,
+      ),
+      [1, 2, 3],
+    );
+
+    // 4. 429 handling (retried with Retry-After / RetryInfo honored)
+    loggedLines.length = 0;
+    nextGenerateHandlers = [
+      async () => {
+        throw Object.assign(
+          new Error(
+            JSON.stringify({
+              error: {
+                code: 429,
+                status: "RESOURCE_EXHAUSTED",
+                message: "Quota exhausted",
+                details: [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                    retryDelay: "1.2s",
+                  },
+                ],
+              },
+            }),
+          ),
+          { name: "ApiError", status: 429 },
+        );
+      },
+      async () => ({
+        text: "Recovered after 429 [Source 1].",
+        candidates: [{ finishReason: "STOP" }],
+      }),
+    ];
+    const start429Ms = Date.now();
+    const okAfter429 = await generateRagAnswer({
+      question: "Explain CPU slices?",
+      citations: [sampleCitation],
+    });
+    assert.ok(Date.now() - start429Ms >= 1_000);
+    assert.equal(okAfter429.answer, "Recovered after 429 [Source 1].");
+    const parsed429 = JSON.parse(
+      loggedLines[0]!.replace(/^\[Gemini\]\s*/, ""),
+    ) as Record<string, unknown>;
+    assert.equal(parsed429.httpStatus, 429);
+    assert.equal(parsed429.googleErrorStatus, "RESOURCE_EXHAUSTED");
+    assert.equal(parsed429.errorCategory, "RATE_LIMITED");
+
+    // 4. Permanent 400 error is NOT retried (1 attempt only)
+    let badReqCalls = 0;
+    await assert.rejects(
+      () =>
+        runGeminiWithRetries(
+          async () => {
+            badReqCalls += 1;
+            throw Object.assign(
+              new Error(
+                JSON.stringify({
+                  error: {
+                    code: 400,
+                    status: "INVALID_ARGUMENT",
+                    message: "Bad payload",
+                  },
+                }),
+              ),
+              { name: "ApiError", status: 400 },
+            );
+          },
+          {
+            deadlineMs: Date.now() + 20_000,
+            maxRetries: 2,
+            operationType: "generation",
+            model: "gemini-3.8-flash",
+          },
+        ),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError &&
+        err.code === "INVALID_REQUEST" &&
+        err.retryable === false,
+    );
+    assert.equal(badReqCalls, 1);
+
+    // 5. Authentication failures (401/403) are NOT retried & classify as AUTH_ERROR
+    let authCalls = 0;
+    await assert.rejects(
+      () =>
+        runGeminiWithRetries(
+          async () => {
+            authCalls += 1;
+            throw Object.assign(
+              new Error(
+                JSON.stringify({
+                  error: {
+                    code: 401,
+                    status: "UNAUTHENTICATED",
+                    message: "Invalid API key",
+                  },
+                }),
+              ),
+              { name: "ApiError", status: 401 },
+            );
+          },
+          {
+            deadlineMs: Date.now() + 20_000,
+            maxRetries: 2,
+            operationType: "generation",
+            model: "gemini-3.8-flash",
+          },
+        ),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError &&
+        err.code === "AUTH_ERROR" &&
+        err.retryable === false,
+    );
+    assert.equal(authCalls, 1);
+
+    // 6. Request cancellation mid-backoff stops immediately without running attempt 2
+    const abortController = new AbortController();
+    let abortedAttempts = 0;
+    setTimeout(() => abortController.abort(), 60);
+    const abortStartMs = Date.now();
+    await assert.rejects(
+      () =>
+        runGeminiWithRetries(
+          async () => {
+            abortedAttempts += 1;
+            throw make503();
+          },
+          {
+            deadlineMs: Date.now() + 20_000,
+            maxRetries: 2,
+            abortSignal: abortController.signal,
+            operationType: "generation",
+            model: "gemini-3.8-flash",
+          },
+        ),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError && err.code === "TIMEOUT",
+    );
+    assert.equal(abortedAttempts, 1);
+    assert.ok(Date.now() - abortStartMs < 800);
+
+    // 7. Deadline exhaustion prevents retrying when remaining budget cannot cover backoff + attempt
+    let tightDeadlineCalls = 0;
+    await assert.rejects(
+      () =>
+        runGeminiWithRetries(
+          async () => {
+            tightDeadlineCalls += 1;
+            throw make503();
+          },
+          {
+            deadlineMs: Date.now() + 1_500,
+            maxRetries: 2,
+            requestTimeoutMs: 25_000,
+            operationType: "generation",
+            model: "gemini-3.8-flash",
+          },
+        ),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError &&
+        err.code === "TRANSIENT_API_ERROR",
+    );
+    assert.equal(tightDeadlineCalls, 1);
+
+    // 9. Shared deadline inside askRagAssistant caps generation to remaining budget
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { askRagAssistant } = require(ragPath) as typeof import("../../../services/ai/rag-chat");
+    let generationAttemptStartedAt = 0;
+    nextGenerateHandlers = [
+      async () => {
+        generationAttemptStartedAt = Date.now();
+        throw make503();
+      },
+    ];
+    const sharedDeadlineMs = Date.now() + 1_600;
+    const mockContext = {
+      user: { id: "11111111-1111-4111-8111-111111111111", email: "a@b.com" },
+      supabase: {
+        rpc: async () => ({
+          data: [
+            {
+              chunk_id: "11111111-1111-4111-8111-111111111111",
+              document_id: "22222222-2222-4222-8222-222222222222",
+              document_title: "OS Notes",
+              file_name: "os.pdf",
+              source_type: "pdf",
+              note_id: null,
+              chunk_index: 0,
+              page_number: 1,
+              content: "Scheduler excerpt.",
+              token_count: 4,
+              similarity: 0.9,
+            },
+          ],
+          error: null,
+        }),
+      },
+    } as unknown as NonNullable<Parameters<typeof askRagAssistant>[1]>["context"];
+
+    const ragFailure = await askRagAssistant(
+      { question: "What is the scheduler?" },
+      {
+        context: mockContext,
+        deadlineMs: sharedDeadlineMs,
+      },
+    );
+    assert.equal(ragFailure.ok, false);
+    if (!ragFailure.ok) {
+      assert.equal(ragFailure.code, "AI_UNAVAILABLE");
+    }
+    assert.ok(generationAttemptStartedAt > 0);
+    assert.equal(nextGenerateHandlers.length, 0);
+  } finally {
+    console.error = originalConsoleError;
+    nodeModule._resolveFilename = originalResolve;
+    if (originalGoogleGenAiCache) {
+      require.cache[googleGenAiPath] = originalGoogleGenAiCache;
+    } else {
+      delete require.cache[googleGenAiPath];
+    }
+    delete require.cache[clientPath];
+    delete require.cache[genPath];
+    delete require.cache[ragPath];
+    delete require.cache[embPath];
+    if (originalValidationCache) {
+      require.cache[validationPath] = originalValidationCache;
+    } else {
+      delete require.cache[validationPath];
+    }
+    if (prevApiKey === undefined) {
+      delete process.env.GEMINI_API_KEY;
+    } else {
+      process.env.GEMINI_API_KEY = prevApiKey;
+    }
+  }
 });

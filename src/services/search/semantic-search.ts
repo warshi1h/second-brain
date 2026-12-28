@@ -36,7 +36,11 @@ export type AuthenticatedSearchContext = NonNullable<
  */
 export async function searchUserDocuments(
   input: SearchRequestInput,
-  options?: { readonly context?: AuthenticatedSearchContext | null },
+  options?: {
+    readonly context?: AuthenticatedSearchContext | null;
+    readonly deadlineMs?: number;
+    readonly abortSignal?: AbortSignal;
+  },
 ): Promise<SearchServiceResult<SearchResponse>> {
   const context =
     options?.context === undefined
@@ -65,7 +69,10 @@ export async function searchUserDocuments(
 
   let queryVector: number[];
   try {
-    queryVector = await embedSearchQuery(query);
+    queryVector = await embedSearchQuery(query, {
+      deadlineMs: options?.deadlineMs,
+      abortSignal: options?.abortSignal,
+    });
   } catch (error) {
     const failure = classifySearchEmbeddingError(error);
     return {

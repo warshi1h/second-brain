@@ -94,6 +94,7 @@ async function embedPromptsWithGemini(
     readonly maxRetries?: number;
     readonly requestTimeoutMs?: number;
     readonly timeoutMessage?: string;
+    readonly abortSignal?: AbortSignal;
     readonly validateTokens?: boolean;
   },
 ): Promise<number[][]> {
@@ -156,6 +157,7 @@ export async function embedSearchQuery(
     readonly deadlineMs?: number;
     readonly maxRetries?: number;
     readonly requestTimeoutMs?: number;
+    readonly abortSignal?: AbortSignal;
   },
 ): Promise<number[]> {
   const validated = validateSearchQuery(query);
@@ -178,6 +180,7 @@ export async function embedSearchQuery(
     requestTimeoutMs:
       options?.requestTimeoutMs ?? SEARCH_QUERY_EMBEDDING_TIMEOUT_MS,
     timeoutMessage: "Search query embedding timed out. Please retry.",
+    abortSignal: options?.abortSignal,
     validateTokens: false,
   });
 
