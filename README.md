@@ -281,6 +281,11 @@ Core knowledge workflows (authentication, password recovery, private PDF pipelin
 
 ---
 
+## Development
+
+Second Brain is actively developed with a focus on reliable AI-powered
+knowledge retrieval, clean user experience, and secure personal data management.
+
 ## License
 
 No `LICENSE` file is currently present in this repository. All rights remain with the repository owner unless a license is explicitly added.
