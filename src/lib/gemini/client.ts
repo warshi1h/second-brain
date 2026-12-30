@@ -2,6 +2,10 @@ import "server-only";
 
 import { GoogleGenAI } from "@google/genai";
 import {
+  CHAT_GENERATION_TIMEOUT_RETRY_MIN_REMAINING_MS,
+  CHAT_GENERATION_TRANSIENT_RETRY_MIN_REMAINING_MS,
+} from "@/lib/chat/constants";
+import {
   EMBEDDING_BATCH_TIMEOUT_MS,
   MAX_EMBEDDING_RETRIES_PER_BATCH,
 } from "@/lib/documents/constants";
@@ -59,6 +63,7 @@ function throwIfAborted(
   opType: GeminiOperationType,
   modelName: string,
   attemptNumber: number,
+  deadlineMs: number,
 ): void {
   if (!abortSignal?.aborted) {
     return;
@@ -78,6 +83,8 @@ function throwIfAborted(
         durationMs: 0,
         rawError: abortSignal.reason ?? abortClassified,
         classifiedError: abortClassified,
+        configuredTimeoutMs: null,
+        remainingDeadlineMs: Math.max(0, deadlineMs - Date.now()),
         overrideCauseCode: "CLIENT_ABORTED",
       }),
     ),
@@ -91,6 +98,8 @@ export async function runGeminiWithRetries<T>(
     readonly deadlineMs: number;
     readonly maxRetries?: number;
     readonly requestTimeoutMs?: number;
+    readonly minTimeoutRetryRemainingMs?: number;
+    readonly minTransientRetryRemainingMs?: number;
     readonly timeoutMessage?: string;
     readonly exhaustionMessage?: string;
     readonly abortSignal?: AbortSignal;
@@ -103,12 +112,27 @@ export async function runGeminiWithRetries<T>(
     options.requestTimeoutMs ?? EMBEDDING_BATCH_TIMEOUT_MS;
   const opType: GeminiOperationType = options.operationType ?? "embedding";
   const modelName = options.model ?? "unknown";
-  const minAttemptReserveMs = opType === "generation" ? 2_000 : 1_000;
+  const minTimeoutRetryRemainingMs =
+    options.minTimeoutRetryRemainingMs ??
+    (opType === "generation"
+      ? CHAT_GENERATION_TIMEOUT_RETRY_MIN_REMAINING_MS
+      : 1_000);
+  const minTransientRetryRemainingMs =
+    options.minTransientRetryRemainingMs ??
+    (opType === "generation"
+      ? CHAT_GENERATION_TRANSIENT_RETRY_MIN_REMAINING_MS
+      : 1_000);
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const attemptNumber = attempt + 1;
 
-    throwIfAborted(options.abortSignal, opType, modelName, attemptNumber);
+    throwIfAborted(
+      options.abortSignal,
+      opType,
+      modelName,
+      attemptNumber,
+      options.deadlineMs,
+    );
 
     const remainingMs = options.deadlineMs - Date.now();
     if (remainingMs <= 500) {
@@ -132,6 +156,8 @@ export async function runGeminiWithRetries<T>(
             durationMs: 0,
             rawError: budgetError,
             classifiedError: budgetError,
+            configuredTimeoutMs: null,
+            remainingDeadlineMs: Math.max(0, remainingMs),
             overrideCauseCode: "DEADLINE_EXCEEDED",
           }),
         ),
@@ -140,6 +166,7 @@ export async function runGeminiWithRetries<T>(
     }
 
     const requestTimeoutMs = Math.min(maxRequestTimeoutMs, remainingMs);
+    const timeoutClampedByDeadline = remainingMs < maxRequestTimeoutMs;
     const timeoutSignal = AbortSignal.timeout(requestTimeoutMs);
     const signal = options.abortSignal
       ? AbortSignal.any([timeoutSignal, options.abortSignal])
@@ -151,6 +178,18 @@ export async function runGeminiWithRetries<T>(
     } catch (error) {
       const durationMs = Date.now() - attemptStartMs;
       const classified = classifyGeminiApiError(error, opType);
+      const remainingDeadlineAfterAttemptMs = Math.max(
+        0,
+        options.deadlineMs - Date.now(),
+      );
+
+      const overrideCauseCode = options.abortSignal?.aborted
+        ? "CLIENT_ABORTED"
+        : timeoutSignal.aborted
+          ? timeoutClampedByDeadline
+            ? "DEADLINE_EXCEEDED"
+            : "ATTEMPT_TIMEOUT"
+          : undefined;
 
       console.error(
         "[Gemini]",
@@ -162,9 +201,9 @@ export async function runGeminiWithRetries<T>(
             durationMs,
             rawError: error,
             classifiedError: classified,
-            overrideCauseCode: options.abortSignal?.aborted
-              ? "CLIENT_ABORTED"
-              : undefined,
+            configuredTimeoutMs: requestTimeoutMs,
+            remainingDeadlineMs: remainingDeadlineAfterAttemptMs,
+            overrideCauseCode,
           }),
         ),
       );
@@ -178,12 +217,24 @@ export async function runGeminiWithRetries<T>(
       }
 
       const waitMs = computeRetryBackoffMs(attempt, classified.retryAfterMs);
-      if (Date.now() + waitMs + minAttemptReserveMs >= options.deadlineMs) {
+      const remainingAfterWaitMs = options.deadlineMs - (Date.now() + waitMs);
+      const requiredRemainingMs =
+        classified.code === "TIMEOUT" || timeoutSignal.aborted
+          ? minTimeoutRetryRemainingMs
+          : minTransientRetryRemainingMs;
+
+      if (remainingAfterWaitMs < requiredRemainingMs) {
         throw classified;
       }
 
       await delay(waitMs, options.abortSignal);
-      throwIfAborted(options.abortSignal, opType, modelName, attemptNumber + 1);
+      throwIfAborted(
+        options.abortSignal,
+        opType,
+        modelName,
+        attemptNumber + 1,
+        options.deadlineMs,
+      );
     }
   }
 

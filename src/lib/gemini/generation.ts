@@ -1,11 +1,14 @@
 import "server-only";
 
+import type { ThinkingLevel } from "@google/genai";
 import {
   CHAT_GENERATION_DEADLINE_MS,
   CHAT_GENERATION_MAX_OUTPUT_TOKENS,
   CHAT_GENERATION_MAX_RETRIES,
   CHAT_GENERATION_TEMPERATURE,
   CHAT_GENERATION_TIMEOUT_MS,
+  CHAT_GENERATION_TIMEOUT_RETRY_MIN_REMAINING_MS,
+  CHAT_GENERATION_TRANSIENT_RETRY_MIN_REMAINING_MS,
   RAG_GROUNDED_SYSTEM_INSTRUCTION,
 } from "@/lib/chat/constants";
 import {
@@ -60,6 +63,8 @@ export async function generateRagAnswer(
   const deadlineMs =
     params.deadlineMs ?? Date.now() + CHAT_GENERATION_DEADLINE_MS;
 
+  const thinkingLevel = "LOW" as ThinkingLevel;
+
   const response = await runGeminiWithRetries(
     (abortSignal) =>
       ai.models.generateContent({
@@ -69,6 +74,9 @@ export async function generateRagAnswer(
           systemInstruction: RAG_GROUNDED_SYSTEM_INSTRUCTION,
           temperature: CHAT_GENERATION_TEMPERATURE,
           maxOutputTokens: CHAT_GENERATION_MAX_OUTPUT_TOKENS,
+          thinkingConfig: {
+            thinkingLevel,
+          },
           abortSignal,
         },
       }),
@@ -76,6 +84,10 @@ export async function generateRagAnswer(
       deadlineMs,
       maxRetries: params.maxRetries ?? CHAT_GENERATION_MAX_RETRIES,
       requestTimeoutMs: params.requestTimeoutMs ?? CHAT_GENERATION_TIMEOUT_MS,
+      minTimeoutRetryRemainingMs:
+        CHAT_GENERATION_TIMEOUT_RETRY_MIN_REMAINING_MS,
+      minTransientRetryRemainingMs:
+        CHAT_GENERATION_TRANSIENT_RETRY_MIN_REMAINING_MS,
       timeoutMessage: "Gemini response generation timed out. Please retry.",
       exhaustionMessage:
         "Failed to generate a Gemini response after retries. Please try again.",

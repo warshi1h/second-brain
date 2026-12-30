@@ -11,6 +11,9 @@ export const DEFAULT_CONVERSATION_TITLE = "New Conversation" as const;
 /** Maximum number of prior turns passed as conversational context to Gemini */
 export const CHAT_HISTORY_CONTEXT_LIMIT = 6 as const;
 
+/** Maximum total characters allowed across prior conversation history in the prompt */
+export const CHAT_HISTORY_MAX_CHARS = 6_000 as const;
+
 /** Default cosine similarity threshold reused from Task010 semantic search */
 export const CHAT_DEFAULT_MATCH_THRESHOLD = SEARCH_DEFAULT_MATCH_THRESHOLD;
 
@@ -30,16 +33,22 @@ export const CHAT_GENERATION_TEMPERATURE = 0.2 as const;
 export const CHAT_GENERATION_MAX_OUTPUT_TOKENS = 1_536 as const;
 
 /** Per-attempt timeout for Gemini answer generation (ms) */
-export const CHAT_GENERATION_TIMEOUT_MS = 25_000 as const;
+export const CHAT_GENERATION_TIMEOUT_MS = 38_000 as const;
 
-/** Standalone generation retry deadline cap when invoked without a caller-supplied deadline (ms) */
-export const CHAT_GENERATION_DEADLINE_MS = 40_000 as const;
+/** Generation retry deadline cap within the shared 50s pipeline budget (ms) */
+export const CHAT_GENERATION_DEADLINE_MS = 47_000 as const;
 
 /**
  * Shared execution budget for the entire RAG AI pipeline inside `POST /api/ai/ask` (ms),
  * leaving ~10s headroom under the 60s Vercel serverless ceiling for DB persistence & response.
  */
 export const CHAT_REQUEST_TOTAL_BUDGET_MS = 50_000 as const;
+
+/** Minimum remaining budget required after backoff before retrying a generation attempt timeout (ms) */
+export const CHAT_GENERATION_TIMEOUT_RETRY_MIN_REMAINING_MS = 18_000 as const;
+
+/** Minimum remaining budget required after backoff before retrying a fast transient error (ms) */
+export const CHAT_GENERATION_TRANSIENT_RETRY_MIN_REMAINING_MS = 4_000 as const;
 
 /** Maximum retries for transient Gemini generation failures (3 total attempts) */
 export const CHAT_GENERATION_MAX_RETRIES = 2 as const;

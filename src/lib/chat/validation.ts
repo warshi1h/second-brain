@@ -14,6 +14,7 @@ import {
 import {
   CHAT_DEFAULT_MATCH_COUNT,
   CHAT_HISTORY_CONTEXT_LIMIT,
+  CHAT_HISTORY_MAX_CHARS,
   CHAT_MAX_MATCH_COUNT,
   CHAT_QUESTION_MAX_LENGTH,
   CHAT_QUESTION_MIN_LENGTH,
@@ -279,11 +280,40 @@ export function buildGroundedRagPrompt(params: {
     .filter((turn) => turn.content.trim().length > 0);
 
   if (recentHistory.length > 0) {
-    const historyLines = recentHistory.map((turn) => {
+    const formattedReversed: string[] = [];
+    let usedChars = 0;
+
+    for (let idx = recentHistory.length - 1; idx >= 0; idx -= 1) {
+      const turn = recentHistory[idx]!;
       const label = turn.role === "user" ? "User" : "Assistant";
-      return `${label}: ${turn.content.trim()}`;
-    });
-    sections.push(`CONVERSATION HISTORY:\n${historyLines.join("\n")}`);
+      const line = `${label}: ${turn.content.trim()}`;
+      const separatorCost = formattedReversed.length > 0 ? 1 : 0;
+
+      if (usedChars + separatorCost + line.length <= CHAT_HISTORY_MAX_CHARS) {
+        formattedReversed.push(line);
+        usedChars += separatorCost + line.length;
+        continue;
+      }
+
+      if (formattedReversed.length === 0) {
+        const prefix = `${label}: `;
+        const maxContentChars = Math.max(
+          0,
+          CHAT_HISTORY_MAX_CHARS - prefix.length - 3,
+        );
+        const clipped =
+          maxContentChars > 0
+            ? `${prefix}${turn.content.trim().slice(0, maxContentChars).trimEnd()}...`
+            : line.slice(0, CHAT_HISTORY_MAX_CHARS);
+        formattedReversed.push(clipped);
+      }
+      break;
+    }
+
+    const historyLines = formattedReversed.reverse();
+    if (historyLines.length > 0) {
+      sections.push(`CONVERSATION HISTORY:\n${historyLines.join("\n")}`);
+    }
   }
 
   const sourceBlocks = params.citations.map((citation) => {

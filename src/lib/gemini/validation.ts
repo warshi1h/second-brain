@@ -482,6 +482,8 @@ export interface GeminiDiagnosticLogEntry {
   readonly attempt: number;
   readonly retryable: boolean;
   readonly durationMs: number;
+  readonly configuredTimeoutMs: number | null;
+  readonly remainingDeadlineMs: number | null;
   readonly httpStatus: number | null;
   readonly googleErrorStatus: string | null;
   readonly errorName: string;
@@ -496,11 +498,19 @@ export function buildGeminiDiagnosticLog(params: {
   readonly durationMs: number;
   readonly rawError: unknown;
   readonly classifiedError: GeminiEmbeddingError;
+  readonly configuredTimeoutMs?: number | null;
+  readonly remainingDeadlineMs?: number | null;
   readonly overrideCauseCode?: string | null;
 }): GeminiDiagnosticLogEntry {
   const details = extractErrorDetails(params.rawError);
   const safeModel = sanitizeIdentifier(params.model) ?? "unknown";
   const safeOverrideCause = sanitizeIdentifier(params.overrideCauseCode);
+  const resolvedCauseCode =
+    safeOverrideCause ??
+    details.nestedCauseCode ??
+    (params.classifiedError.code === "TRANSIENT_API_ERROR"
+      ? "UPSTREAM_TRANSIENT_ERROR"
+      : null);
 
   return {
     event: "gemini_request_failed",
@@ -509,11 +519,21 @@ export function buildGeminiDiagnosticLog(params: {
     attempt: Math.max(1, Math.trunc(params.attempt)),
     retryable: params.classifiedError.retryable,
     durationMs: Math.max(0, Math.round(params.durationMs)),
+    configuredTimeoutMs:
+      typeof params.configuredTimeoutMs === "number" &&
+      Number.isFinite(params.configuredTimeoutMs)
+        ? Math.max(0, Math.round(params.configuredTimeoutMs))
+        : null,
+    remainingDeadlineMs:
+      typeof params.remainingDeadlineMs === "number" &&
+      Number.isFinite(params.remainingDeadlineMs)
+        ? Math.max(0, Math.round(params.remainingDeadlineMs))
+        : null,
     httpStatus: details.httpStatus,
     googleErrorStatus: details.googleErrorStatus,
     errorName: details.errorName,
     errorCategory: params.classifiedError.code,
-    causeCode: safeOverrideCause ?? details.nestedCauseCode,
+    causeCode: resolvedCauseCode,
   };
 }
 

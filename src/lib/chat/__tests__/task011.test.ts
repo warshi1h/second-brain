@@ -35,7 +35,11 @@ import {
   CHAT_DEFAULT_MODEL,
   CHAT_GENERATION_DEADLINE_MS,
   CHAT_GENERATION_MAX_RETRIES,
+  CHAT_GENERATION_TIMEOUT_MS,
+  CHAT_GENERATION_TIMEOUT_RETRY_MIN_REMAINING_MS,
+  CHAT_GENERATION_TRANSIENT_RETRY_MIN_REMAINING_MS,
   CHAT_HISTORY_CONTEXT_LIMIT,
+  CHAT_HISTORY_MAX_CHARS,
   CHAT_MAX_MATCH_COUNT,
   CHAT_QUESTION_MAX_LENGTH,
   CHAT_QUESTION_MIN_LENGTH,
@@ -80,8 +84,12 @@ function makeMatch(overrides: Partial<SearchMatch> = {}): SearchMatch {
 test("chat constants define defaults, grounding prompt, and default model", () => {
   assert.equal(CHAT_DEFAULT_MODEL, "gemini-3.8-flash");
   assert.equal(CHAT_GENERATION_MAX_RETRIES, 2);
-  assert.equal(CHAT_GENERATION_DEADLINE_MS, 40_000);
+  assert.equal(CHAT_GENERATION_TIMEOUT_MS, 38_000);
+  assert.equal(CHAT_GENERATION_DEADLINE_MS, 47_000);
   assert.equal(CHAT_REQUEST_TOTAL_BUDGET_MS, 50_000);
+  assert.equal(CHAT_GENERATION_TIMEOUT_RETRY_MIN_REMAINING_MS, 18_000);
+  assert.equal(CHAT_GENERATION_TRANSIENT_RETRY_MIN_REMAINING_MS, 4_000);
+  assert.equal(CHAT_HISTORY_MAX_CHARS, 6_000);
   assert.equal(CHAT_QUESTION_MIN_LENGTH, 2);
   assert.equal(CHAT_QUESTION_MAX_LENGTH, 2_000);
   assert.equal(CHAT_DEFAULT_MATCH_THRESHOLD, 0.45);
@@ -867,6 +875,7 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
   assert.deepEqual(Object.keys(entry).sort(), [
     "attempt",
     "causeCode",
+    "configuredTimeoutMs",
     "durationMs",
     "errorCategory",
     "errorName",
@@ -875,6 +884,7 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
     "httpStatus",
     "model",
     "operation",
+    "remainingDeadlineMs",
     "retryable",
   ]);
   assert.equal(entry.event, "gemini_request_failed");
@@ -882,6 +892,8 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
   assert.equal(entry.model, "gemini-3.8-flash");
   assert.equal(entry.attempt, 1);
   assert.equal(entry.durationMs, 1235);
+  assert.equal(entry.configuredTimeoutMs, null);
+  assert.equal(entry.remainingDeadlineMs, null);
   assert.equal(entry.httpStatus, 503);
   assert.equal(entry.googleErrorStatus, null);
   assert.equal(entry.errorName, "TypeError");
@@ -914,10 +926,15 @@ test("buildGeminiDiagnosticLog outputs strictly allowlisted fields and excludes 
     durationMs: 412,
     rawError: apiError,
     classifiedError: apiClassified,
+    configuredTimeoutMs: 38_000,
+    remainingDeadlineMs: 44_200,
   });
   assert.equal(apiEntry.httpStatus, 503);
   assert.equal(apiEntry.googleErrorStatus, "UNAVAILABLE");
   assert.equal(apiEntry.errorCategory, "TRANSIENT_API_ERROR");
+  assert.equal(apiEntry.causeCode, "UPSTREAM_TRANSIENT_ERROR");
+  assert.equal(apiEntry.configuredTimeoutMs, 38_000);
+  assert.equal(apiEntry.remainingDeadlineMs, 44_200);
   assert.equal(apiEntry.retryable, true);
   assert.equal(apiEntry.attempt, 2);
   assert.equal(apiEntry.durationMs, 412);
@@ -1165,11 +1182,22 @@ test("Gemini generation retries, backoff/Retry-After, permanent errors, cancella
   const originalGoogleGenAiCache = require.cache[googleGenAiPath];
 
   let nextGenerateHandlers: Array<
-    (args: { config?: { abortSignal?: AbortSignal } }) => Promise<{
+    (args: {
+      model?: string;
+      contents?: string;
+      config?: {
+        systemInstruction?: string;
+        temperature?: number;
+        maxOutputTokens?: number;
+        thinkingConfig?: { thinkingLevel?: string };
+        abortSignal?: AbortSignal;
+      };
+    }) => Promise<{
       text?: string;
       candidates?: Array<{ finishReason?: string }>;
     }>
   > = [];
+  const capturedGenerateConfigs: Array<Record<string, unknown>> = [];
 
   require.cache[googleGenAiPath] = {
     id: googleGenAiPath,
@@ -1187,8 +1215,19 @@ test("Gemini generation retries, backoff/Retry-After, permanent errors, cancella
             ],
           }),
           generateContent: async (args: {
-            config?: { abortSignal?: AbortSignal };
+            model?: string;
+            contents?: string;
+            config?: {
+              systemInstruction?: string;
+              temperature?: number;
+              maxOutputTokens?: number;
+              thinkingConfig?: { thinkingLevel?: string };
+              abortSignal?: AbortSignal;
+            };
           }) => {
+            if (args.config) {
+              capturedGenerateConfigs.push(args.config as Record<string, unknown>);
+            }
             const handler = nextGenerateHandlers.shift();
             if (!handler) {
               throw new Error("No mock generateContent handler queued.");
@@ -1270,6 +1309,9 @@ test("Gemini generation retries, backoff/Retry-After, permanent errors, cancella
     assert.equal(parsedLog1.httpStatus, 503);
     assert.equal(parsedLog1.googleErrorStatus, "UNAVAILABLE");
     assert.equal(parsedLog1.errorCategory, "TRANSIENT_API_ERROR");
+    assert.equal(parsedLog1.causeCode, "UPSTREAM_TRANSIENT_ERROR");
+    assert.equal(parsedLog1.configuredTimeoutMs, 38_000);
+    assert.ok((parsedLog1.remainingDeadlineMs as number) > 40_000);
     assert.equal(parsedLog1.attempt, 1);
     assert.equal(parsedLog1.retryable, true);
     assert.ok(!loggedLines[0]!.includes("secret_user_doc_text"));
@@ -1509,6 +1551,7 @@ test("Gemini generation retries, backoff/Retry-After, permanent errors, cancella
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { askRagAssistant } = require(ragPath) as typeof import("../../../services/ai/rag-chat");
     let generationAttemptStartedAt = 0;
+    loggedLines.length = 0;
     nextGenerateHandlers = [
       async () => {
         generationAttemptStartedAt = Date.now();
@@ -1553,6 +1596,169 @@ test("Gemini generation retries, backoff/Retry-After, permanent errors, cancella
     }
     assert.ok(generationAttemptStartedAt > 0);
     assert.equal(nextGenerateHandlers.length, 0);
+    const sharedEntry = JSON.parse(
+      loggedLines[0]!.replace(/^\[Gemini\]\s*/, ""),
+    ) as Record<string, unknown>;
+    assert.equal(sharedEntry.causeCode, "UPSTREAM_TRANSIENT_ERROR");
+    assert.ok(typeof sharedEntry.configuredTimeoutMs === "number");
+    assert.ok((sharedEntry.configuredTimeoutMs as number) <= 1_600);
+    assert.ok(typeof sharedEntry.remainingDeadlineMs === "number");
+
+    // 10. Thinking configuration, 38s timeout budget, and ATTEMPT_TIMEOUT retry policy
+    capturedGenerateConfigs.length = 0;
+    loggedLines.length = 0;
+    nextGenerateHandlers = [
+      async ({ config }) => {
+        assert.deepEqual(config?.thinkingConfig, { thinkingLevel: "LOW" });
+        assert.equal(config?.temperature, 0.2);
+        assert.equal(config?.maxOutputTokens, 1_536);
+        assert.ok(config?.abortSignal);
+        return {
+          text: "Low-thinking grounded answer [Source 1].",
+          candidates: [{ finishReason: "STOP" }],
+        };
+      },
+    ];
+    const okThinking = await generateRagAnswer({
+      question: "How does thinking config work?",
+      citations: [sampleCitation],
+    });
+    assert.equal(okThinking.answer, "Low-thinking grounded answer [Source 1].");
+    assert.equal(capturedGenerateConfigs.length, 1);
+
+    // 11. Attempt 1 timeout with <18s remaining stops without retrying (ATTEMPT_TIMEOUT)
+    const rejectOnAbort = (signal?: AbortSignal) =>
+      new Promise<never>((_, reject) => {
+        if (signal?.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+      });
+
+    loggedLines.length = 0;
+    let insufficientBudgetCalls = 0;
+    nextGenerateHandlers = [
+      async ({ config }) => {
+        insufficientBudgetCalls += 1;
+        return rejectOnAbort(config?.abortSignal);
+      },
+    ];
+    await assert.rejects(
+      () =>
+        generateRagAnswer({
+          question: "Explain slow query?",
+          citations: [sampleCitation],
+          requestTimeoutMs: 80,
+          deadlineMs: Date.now() + 3_000,
+        }),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError && err.code === "TIMEOUT",
+    );
+    assert.equal(insufficientBudgetCalls, 1);
+    assert.equal(loggedLines.length, 1);
+    const attemptTimeoutLog = JSON.parse(
+      loggedLines[0]!.replace(/^\[Gemini\]\s*/, ""),
+    ) as Record<string, unknown>;
+    assert.equal(attemptTimeoutLog.causeCode, "ATTEMPT_TIMEOUT");
+    assert.equal(attemptTimeoutLog.configuredTimeoutMs, 80);
+    assert.ok((attemptTimeoutLog.remainingDeadlineMs as number) > 500);
+
+    // 12. Attempt 1 timeout with >=18s remaining retries Attempt 2 cleanly
+    loggedLines.length = 0;
+    nextGenerateHandlers = [
+      async ({ config }) => rejectOnAbort(config?.abortSignal),
+      async () => ({
+        text: "Recovered on attempt 2 after sufficient remaining budget [Source 1].",
+        candidates: [{ finishReason: "STOP" }],
+      }),
+    ];
+    const okAfterTimeoutRetry = await generateRagAnswer({
+      question: "Explain slow query with sufficient budget?",
+      citations: [sampleCitation],
+      requestTimeoutMs: 70,
+      deadlineMs: Date.now() + 26_000,
+    });
+    assert.equal(
+      okAfterTimeoutRetry.answer,
+      "Recovered on attempt 2 after sufficient remaining budget [Source 1].",
+    );
+    assert.equal(loggedLines.length, 1);
+    const retryTimeoutLog = JSON.parse(
+      loggedLines[0]!.replace(/^\[Gemini\]\s*/, ""),
+    ) as Record<string, unknown>;
+    assert.equal(retryTimeoutLog.causeCode, "ATTEMPT_TIMEOUT");
+
+    // 13. Clamped deadline timeout logs DEADLINE_EXCEEDED
+    loggedLines.length = 0;
+    nextGenerateHandlers = [
+      async ({ config }) => rejectOnAbort(config?.abortSignal),
+    ];
+    await assert.rejects(
+      () =>
+        generateRagAnswer({
+          question: "Deadline clamped question?",
+          citations: [sampleCitation],
+          requestTimeoutMs: 38_000,
+          deadlineMs: Date.now() + 90,
+        }),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError && err.code === "TIMEOUT",
+    );
+    const clampedLog = JSON.parse(
+      loggedLines[0]!.replace(/^\[Gemini\]\s*/, ""),
+    ) as Record<string, unknown>;
+    assert.equal(clampedLog.causeCode, "DEADLINE_EXCEEDED");
+    assert.ok((clampedLog.configuredTimeoutMs as number) <= 95);
+
+    // 14. Client cancellation logs CLIENT_ABORTED and stops immediately
+    loggedLines.length = 0;
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(
+      () =>
+        generateRagAnswer({
+          question: "Cancelled question?",
+          citations: [sampleCitation],
+          abortSignal: preAborted.signal,
+        }),
+      (err: unknown) =>
+        err instanceof GeminiEmbeddingError && err.code === "TIMEOUT",
+    );
+    const clientAbortedLog = JSON.parse(
+      loggedLines[0]!.replace(/^\[Gemini\]\s*/, ""),
+    ) as Record<string, unknown>;
+    assert.equal(clientAbortedLog.causeCode, "CLIENT_ABORTED");
+
+    // 15. History character limit preserves newest turns & retrieved sources untouched
+    const oversizedSource = "Critical authoritative source excerpt about B-Trees.";
+    const oversizedPrompt = buildGroundedRagPrompt({
+      question: "Summarize B-Trees.",
+      citations: toChatCitations([
+        makeMatch({ content: oversizedSource }),
+      ]),
+      history: [
+        { role: "user", content: "Oldest turn " + "a".repeat(3_500) },
+        { role: "assistant", content: "Old reply " + "b".repeat(3_500) },
+        { role: "user", content: "Recent question about indexing." },
+        { role: "assistant", content: "Recent grounded reply [Source 1]." },
+      ],
+    });
+    const historySectionStart = oversizedPrompt.indexOf("CONVERSATION HISTORY:\n");
+    const sourcesSectionStart = oversizedPrompt.indexOf("\n\nRETRIEVED SOURCES:\n");
+    assert.ok(historySectionStart === 0 && sourcesSectionStart > 0);
+    const historyBody = oversizedPrompt.slice(
+      "CONVERSATION HISTORY:\n".length,
+      sourcesSectionStart,
+    );
+    assert.ok(historyBody.length <= CHAT_HISTORY_MAX_CHARS);
+    assert.match(historyBody, /Recent grounded reply/);
+    assert.ok(!historyBody.includes("Oldest turn"));
+    assert.ok(oversizedPrompt.includes(oversizedSource));
   } finally {
     console.error = originalConsoleError;
     nodeModule._resolveFilename = originalResolve;
