@@ -115,9 +115,14 @@ flowchart TD
 - **PDF & Notes Processing (`src/lib/pdf/`, `src/lib/documents/`, `src/lib/notes/`, `src/lib/gemini/`)**:
   - PDFs use a staged pipeline (`document_pages` -> `document_chunk_staging` -> `document_chunks`) with attempt fencing (`processing_attempt_id`, `embedding_attempt_id`) and stale-lock recovery after 3 minutes.
   - Markdown Notes preserve paragraph, single-line, and sentence boundaries in `chunkNoteContent()`, fence indexing by `(attempt_id, content_version, content_hash)`, and preserve existing chunks/embeddings on metadata-only edits (`tags`, `isPinned`).
-- **Semantic Retrieval & RAG Generation (`src/services/search/`, `src/services/ai/`, `src/lib/chat/`)**:
+- **Semantic Retrieval & RAG Generation (`src/services/search/`, `src/services/ai/`, `src/lib/chat/`, `src/lib/gemini/`)**:
   - `searchUserDocuments()` embeds the query with prefix `task: search result | query: <query>` and invokes `public.match_document_chunks`.
   - `askRagQuestion()` retrieves up to 10 passages (`matchCount`), returns a deterministic fallback when zero matches qualify, and persists user/assistant turns plus `message_sources` only after answer generation succeeds.
+- **Gemini Reliability & Error Diagnostics (`src/lib/gemini/`)**:
+  - **Shared Request Deadline**: RAG requests share a `50s` total AI execution budget across query embedding and answer generation (leaving `10s` headroom under Vercel's `60s` route `maxDuration` for database persistence and response serialization) while forwarding abort signals to both stages.
+  - **Bounded Retries & Backoff**: `generateRagAnswer()` executes up to `3` total attempts when the shared deadline permits, using exponential backoff with jitter (`1,000ms`–`8,000ms` base plus `0–500ms` jitter) and honoring available HTTP `Retry-After` headers and Google JSON `RetryInfo` delays.
+  - **Selective Retry & Error Distinction**: Only transient API (`429`, `408`, `500`, `502`, `503`, `504`) and network failures are retried; authentication failures (`401`/`403`) and malformed requests (`400`/`404`/`422`) fail immediately without retrying and are distinguished from temporary service outages (requests stay on the configured model with no automatic model fallback).
+  - **Sanitized Diagnostic Logging**: Failure logs emit strictly allowlisted fields (`httpStatus`, `googleErrorStatus`, `errorCategory`, `attempt`, `model`, `durationMs`, `causeCode`) while excluding API keys, authorization headers, prompts, RAG context, and private document or note content.
 
 Additional technical documentation: [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md) · [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md) · [`docs/PROJECT_SPEC.md`](./docs/PROJECT_SPEC.md) · [`CHANGELOG.md`](./CHANGELOG.md).
 
