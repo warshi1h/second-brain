@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { resolveTrustedAuthOrigin } from "@/lib/auth/origin";
 import {
   mapRecoveryAuthError,
   RECOVERY_SESSION_COOKIE_NAME,
@@ -17,33 +18,12 @@ const MIN_PASSWORD_LENGTH = 8;
 
 async function getSafeOrigin(): Promise<string | null> {
   const headerStore = await headers();
-  const originHeader = headerStore.get("origin");
-
-  if (originHeader) {
-    try {
-      const parsed = new URL(originHeader);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.origin;
-      }
-    } catch {
-      return null;
-    }
-  }
-
-  const host = headerStore.get("x-forwarded-host") ?? headerStore.get("host");
-  if (!host || /[\s/\\]/.test(host)) {
-    return null;
-  }
-
-  const forwardedProto = headerStore.get("x-forwarded-proto");
-  const primaryProto = forwardedProto?.split(",")[0]?.trim().toLowerCase();
-  const protocol = primaryProto === "https" ? "https" : "http";
-
-  try {
-    return new URL(`${protocol}://${host}`).origin;
-  } catch {
-    return null;
-  }
+  return resolveTrustedAuthOrigin({
+    originHeader: headerStore.get("origin"),
+    forwardedHost: headerStore.get("x-forwarded-host"),
+    host: headerStore.get("host"),
+    forwardedProto: headerStore.get("x-forwarded-proto"),
+  });
 }
 
 function isRateLimitError(message: string, status?: number, code?: string): boolean {

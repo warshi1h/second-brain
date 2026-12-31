@@ -1,5 +1,8 @@
 import { cookies } from "next/headers";
-import { hasRecoverySessionCookie } from "@/lib/auth/recovery";
+import {
+  hasRecoverySessionCookie,
+  isRecoverySessionPending,
+} from "@/lib/auth/recovery";
 import { createClient } from "@/lib/supabase/server";
 import type {
   DocumentRecord,
@@ -75,9 +78,12 @@ export function mapDocumentRow(row: DocumentRow): DocumentRecord {
 }
 
 export async function getAuthenticatedContext() {
+  let requestCookies: readonly { readonly name: string; readonly value: string }[] =
+    [];
   try {
     const cookieStore = await cookies();
-    if (hasRecoverySessionCookie(cookieStore.getAll())) {
+    requestCookies = cookieStore.getAll();
+    if (hasRecoverySessionCookie(requestCookies)) {
       return null;
     }
   } catch {
@@ -85,12 +91,28 @@ export async function getAuthenticatedContext() {
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  const claimsPromise =
+    typeof supabase.auth.getClaims === "function"
+      ? supabase.auth
+          .getClaims()
+          .catch(() => ({ data: null, error: null }))
+      : Promise.resolve({ data: null, error: null });
+
+  const [claimsResult, { data: { user }, error }] = await Promise.all([
+    claimsPromise,
+    supabase.auth.getUser(),
+  ]);
 
   if (error || !user) {
+    return null;
+  }
+
+  if (
+    isRecoverySessionPending(
+      requestCookies,
+      !claimsResult.error ? claimsResult.data?.claims : null,
+    )
+  ) {
     return null;
   }
 

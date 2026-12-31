@@ -23,7 +23,9 @@ function toSourceTypesParam(
   return undefined;
 }
 
-export function useSemanticSearch() {
+export function useSemanticSearch(options?: {
+  readonly onAuthExpired?: () => void;
+}) {
   const [inputQuery, setInputQuery] = useState("");
   const [matchThreshold, setMatchThreshold] = useState<number>(
     SEARCH_DEFAULT_MATCH_THRESHOLD,
@@ -35,9 +37,15 @@ export function useSemanticSearch() {
   const [status, setStatus] = useState<SemanticSearchStatus>("idle");
   const [response, setResponse] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isAuthExpired, setIsAuthExpired] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
+  const onAuthExpiredRef = useRef(options?.onAuthExpired);
+
+  useEffect(() => {
+    onAuthExpiredRef.current = options?.onAuthExpired;
+  }, [options?.onAuthExpired]);
 
   useEffect(() => {
     return () => {
@@ -83,6 +91,7 @@ export function useSemanticSearch() {
 
       setStatus("searching");
       setError(null);
+      setIsAuthExpired(false);
 
       try {
         const res = await fetch("/api/search", {
@@ -99,6 +108,14 @@ export function useSemanticSearch() {
           | null;
 
         if (controller.signal.aborted || requestId !== requestIdRef.current) {
+          return;
+        }
+
+        if (res.status === 401) {
+          setIsAuthExpired(true);
+          onAuthExpiredRef.current?.();
+          setStatus("error");
+          setError("Your session has expired. Please sign in again.");
           return;
         }
 
@@ -170,6 +187,7 @@ export function useSemanticSearch() {
     setInputQuery("");
     setResponse(null);
     setError(null);
+    setIsAuthExpired(false);
     setStatus("idle");
   }, []);
 
@@ -186,6 +204,7 @@ export function useSemanticSearch() {
     isSearching: status === "searching",
     response,
     error,
+    isAuthExpired,
     search,
     cancelSearch,
     clearSearch,

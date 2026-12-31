@@ -158,6 +158,7 @@ const {
   validatePdfMetadata,
 } = require("../validation") as typeof import("../validation");
 const { updateSession } = require("../../supabase/proxy") as typeof import("../../supabase/proxy");
+const { runSerializedDocumentEmbedding } = require("../../../features/library/lib/embed-client") as typeof import("../../../features/library/lib/embed-client");
 const documentsRoute = require("../../../app/api/documents/route") as typeof import("../../../app/api/documents/route");
 const prepareRoute = require("../../../app/api/documents/prepare/route") as typeof import("../../../app/api/documents/prepare/route");
 const docByIdRoute = require("../../../app/api/documents/[id]/route") as typeof import("../../../app/api/documents/[id]/route");
@@ -412,4 +413,130 @@ test("PDF prepare & delete isolate source_type=pdf and validate ownership", asyn
     ["user_id", TEST_USER_ID],
     ["source_type", "pdf"],
   ]);
+});
+
+test("POST /api/documents/[id]/abort rejects malformed non-empty JSON with 400 and preserves empty-body default", async () => {
+  mockAuthState = {
+    user: { id: TEST_USER_ID, email: "owner@example.com" },
+    claims: { sub: TEST_USER_ID },
+  };
+  mockDocumentLookupRow = {
+    id: TEST_DOC_ID,
+    title: "Pending Paper",
+    file_name: "Pending-Paper.pdf",
+    file_path: `${TEST_USER_ID}/${TEST_DOC_ID}/Pending-Paper.pdf`,
+    mime_type: PDF_MIME_TYPE,
+    file_size: 2048,
+    page_count: null,
+    status: "uploading",
+    error_message: null,
+    chunk_count: null,
+    embedding_status: "pending",
+    embedding_error: null,
+    embedding_total_chunks: null,
+    embedded_at: null,
+    created_at: "2026-12-20T00:00:00Z",
+    updated_at: "2026-12-20T00:00:00Z",
+  };
+
+  const malformedRes = await abortRoute.POST(
+    new NextRequest(`http://localhost:3000/api/documents/${TEST_DOC_ID}/abort`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad-json",
+    }),
+    { params: Promise.resolve({ id: TEST_DOC_ID }) },
+  );
+  assert.equal(malformedRes.status, 400);
+  assert.equal(malformedRes.headers.get("cache-control"), "no-store");
+
+  const nonObjectRes = await abortRoute.POST(
+    new NextRequest(`http://localhost:3000/api/documents/${TEST_DOC_ID}/abort`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "[1,2,3]",
+    }),
+    { params: Promise.resolve({ id: TEST_DOC_ID }) },
+  );
+  assert.equal(nonObjectRes.status, 400);
+  assert.equal(nonObjectRes.headers.get("cache-control"), "no-store");
+
+  const emptyBodyRes = await abortRoute.POST(
+    new NextRequest(`http://localhost:3000/api/documents/${TEST_DOC_ID}/abort`, {
+      method: "POST",
+    }),
+    { params: Promise.resolve({ id: TEST_DOC_ID }) },
+  );
+  assert.equal(emptyBodyRes.status, 200);
+  assert.equal(emptyBodyRes.headers.get("cache-control"), "no-store");
+});
+
+test("runSerializedDocumentEmbedding supports AbortSignal cancellation and 401 expiry mapping", async () => {
+  const originalFetch = globalThis.fetch;
+
+  try {
+    // Pre-aborted signal returns canceled cleanly without issuing fetch
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const preResult = await runSerializedDocumentEmbedding(TEST_DOC_ID, {
+      signal: preAborted.signal,
+    });
+    assert.equal(preResult.ok, false);
+    if (!preResult.ok) {
+      assert.equal(preResult.aborted, true);
+    }
+    assert.equal(fetchCalls, 0);
+
+    // Mid-loop abort stops cleanly after slice 1 without calling slice 2
+    const midController = new AbortController();
+    fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(
+        JSON.stringify({
+          embedding: {
+            done: false,
+            attemptId: "attempt-1",
+            processedChunks: 15,
+            totalChunks: 30,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const midResult = await runSerializedDocumentEmbedding(TEST_DOC_ID, {
+      signal: midController.signal,
+      onSliceComplete: () => {
+        midController.abort();
+      },
+    });
+    assert.equal(fetchCalls, 1);
+    assert.equal(midResult.ok, false);
+    if (!midResult.ok) {
+      assert.equal(midResult.aborted, true);
+    }
+
+    // 401 status surfaces normalized session expiry status & message
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: "Authentication required." }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      })) as typeof fetch;
+
+    const unauthResult = await runSerializedDocumentEmbedding(TEST_DOC_ID);
+    assert.equal(unauthResult.ok, false);
+    if (!unauthResult.ok) {
+      assert.equal(unauthResult.status, 401);
+      assert.match(unauthResult.error, /session has expired/i);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

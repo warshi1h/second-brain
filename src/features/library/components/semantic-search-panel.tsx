@@ -23,6 +23,7 @@ interface SemanticSearchPanelProps {
   readonly documents: readonly DocumentRecord[];
   readonly indexedKnowledgeCount?: number;
   readonly onLocateDocument: (documentId: string) => void;
+  readonly onAuthExpired?: () => void;
 }
 
 const CONTENT_PREVIEW_CHAR_LIMIT = 280;
@@ -71,6 +72,7 @@ export function SemanticSearchPanel({
   documents,
   indexedKnowledgeCount,
   onLocateDocument,
+  onAuthExpired,
 }: SemanticSearchPanelProps) {
   const {
     inputQuery,
@@ -88,7 +90,7 @@ export function SemanticSearchPanel({
     search,
     cancelSearch,
     clearSearch,
-  } = useSemanticSearch();
+  } = useSemanticSearch({ onAuthExpired });
 
   const [expandedChunkIds, setExpandedChunkIds] = useState<readonly string[]>(
     [],
@@ -132,6 +134,11 @@ export function SemanticSearchPanel({
         readonly url?: string;
         readonly error?: string;
       } | null;
+
+      if (res.status === 401) {
+        onAuthExpired?.();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
       if (!res.ok || !payload?.url) {
         throw new Error(

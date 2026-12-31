@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   DocumentIcon,
@@ -10,6 +10,7 @@ import {
   RefreshIcon,
   TrashIcon,
 } from "@/components/ui/icons";
+import { LocalTimestamp } from "@/components/ui/local-timestamp";
 import { DeleteDocumentDialog } from "@/features/library/components/delete-document-dialog";
 import {
   runSerializedDocumentEmbedding,
@@ -25,6 +26,7 @@ import type {
 interface DocumentListProps {
   readonly documents: readonly DocumentRecord[];
   readonly highlightedDocumentId?: string | null;
+  readonly onAuthExpired?: () => void;
 }
 
 const STATUS_BADGE_CLASSES: Record<DocumentStatus, string> = {
@@ -56,16 +58,10 @@ const EMBEDDING_STATUS_LABELS: Record<EmbeddingStatus, string> = {
   failed: "Embedding failed",
 };
 
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
 export function DocumentList({
   documents,
   highlightedDocumentId = null,
+  onAuthExpired,
 }: DocumentListProps) {
   const router = useRouter();
   const [pendingDelete, setPendingDelete] = useState<DocumentRecord | null>(
@@ -81,6 +77,17 @@ export function DocumentList({
     Record<string, EmbeddingProgressUpdate>
   >({});
   const [embeddingDocIds, setEmbeddingDocIds] = useState<readonly string[]>([]);
+  const embeddingAbortMapRef = useRef<Map<string, AbortController>>(new Map());
+
+  useEffect(() => {
+    const controllers = embeddingAbortMapRef.current;
+    return () => {
+      for (const controller of controllers.values()) {
+        controller.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
 
   const handleOpenSignedUrl = async (
     doc: DocumentRecord,
@@ -95,13 +102,18 @@ export function DocumentList({
         `/api/documents/${encodeURIComponent(doc.id)}/download${query}`,
         { cache: "no-store" },
       );
-      const payload = (await response.json()) as {
+      const payload = (await response.json().catch(() => null)) as {
         url?: string;
         error?: string;
-      };
+      } | null;
 
-      if (!response.ok || !payload.url) {
-        throw new Error(payload.error ?? "Failed to open document.");
+      if (response.status === 401) {
+        onAuthExpired?.();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+
+      if (!response.ok || !payload?.url) {
+        throw new Error(payload?.error ?? "Failed to open document.");
       }
 
       if (download) {
@@ -138,22 +150,28 @@ export function DocumentList({
           method: "POST",
         },
       );
-      const payload = (await response.json()) as {
+      const payload = (await response.json().catch(() => null)) as {
         error?: string;
         extraction?: {
           warning?: string | null;
         };
-      };
+      } | null;
+
+      if (response.status === 401) {
+        onAuthExpired?.();
+        setActionError("Your session has expired. Please sign in again.");
+        return;
+      }
 
       if (!response.ok) {
         setActionError(
-          payload.error ?? "Failed to extract text from document.",
+          payload?.error ?? "Failed to extract text from document.",
         );
         router.refresh();
         return;
       }
 
-      if (payload.extraction?.warning) {
+      if (payload?.extraction?.warning) {
         setActionWarning(`${doc.title}: ${payload.extraction.warning}`);
       }
 
@@ -173,12 +191,16 @@ export function DocumentList({
   const handleEmbedDocument = async (doc: DocumentRecord) => {
     setActionError(null);
     setActionWarning(null);
+    const controller = new AbortController();
+    embeddingAbortMapRef.current.get(doc.id)?.abort();
+    embeddingAbortMapRef.current.set(doc.id, controller);
     setEmbeddingDocIds((prev) =>
       prev.includes(doc.id) ? prev : [...prev, doc.id],
     );
 
     try {
       const result = await runSerializedDocumentEmbedding(doc.id, {
+        signal: controller.signal,
         onProgress: (progress) => {
           setEmbeddingProgressByDoc((prev) => ({
             ...prev,
@@ -191,11 +213,20 @@ export function DocumentList({
       });
 
       if (!result.ok) {
+        if (result.aborted) {
+          return;
+        }
+        if (result.status === 401) {
+          onAuthExpired?.();
+        }
         setActionError(result.error);
       }
 
       router.refresh();
     } finally {
+      if (embeddingAbortMapRef.current.get(doc.id) === controller) {
+        embeddingAbortMapRef.current.delete(doc.id);
+      }
       setEmbeddingDocIds((prev) => prev.filter((id) => id !== doc.id));
       setEmbeddingProgressByDoc((prev) => {
         const next = { ...prev };
@@ -220,10 +251,17 @@ export function DocumentList({
           method: "DELETE",
         },
       );
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (response.status === 401) {
+        onAuthExpired?.();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
       if (!response.ok) {
-        throw new Error(payload.error ?? "Failed to delete document.");
+        throw new Error(payload?.error ?? "Failed to delete document.");
       }
 
       setPendingDelete(null);
@@ -375,9 +413,7 @@ export function DocumentList({
                         </>
                       ) : null}
                       <span aria-hidden="true">·</span>
-                      <span>
-                        {DATE_FORMATTER.format(new Date(doc.createdAt))}
-                      </span>
+                      <LocalTimestamp value={doc.createdAt} preset="date" />
                     </div>
 
                     {effectiveStatus === "failed" && doc.errorMessage ? (

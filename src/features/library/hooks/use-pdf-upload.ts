@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { runSerializedDocumentEmbedding } from "@/features/library/lib/embed-client";
 import {
   INITIAL_UPLOAD_STATE,
@@ -92,13 +92,21 @@ async function notifyUploadAbort(
   }
 }
 
-export function usePdfUpload() {
+export function usePdfUpload(options?: {
+  readonly onAuthExpired?: () => void;
+}) {
   const router = useRouter();
   const [uploadState, setUploadState] = useState<UploadState>(
     INITIAL_UPLOAD_STATE,
   );
   const activeXhrRef = useRef<XMLHttpRequest | null>(null);
+  const pipelineAbortRef = useRef<AbortController | null>(null);
+  const onAuthExpiredRef = useRef(options?.onAuthExpired);
   const isBusyRef = useRef(false);
+
+  useEffect(() => {
+    onAuthExpiredRef.current = options?.onAuthExpired;
+  }, [options?.onAuthExpired]);
 
   const isUploading =
     uploadState.phase === "validating" ||
@@ -108,8 +116,16 @@ export function usePdfUpload() {
     uploadState.phase === "processing" ||
     uploadState.phase === "embedding";
 
+  useEffect(() => {
+    return () => {
+      activeXhrRef.current?.abort();
+      pipelineAbortRef.current?.abort();
+    };
+  }, []);
+
   const cancelUpload = useCallback(() => {
     activeXhrRef.current?.abort();
+    pipelineAbortRef.current?.abort();
   }, []);
 
   const resetFeedback = useCallback(() => {
@@ -133,6 +149,9 @@ export function usePdfUpload() {
       });
 
       let preparedDocumentId: string | null = null;
+      let isFinalized = false;
+      const pipelineController = new AbortController();
+      pipelineAbortRef.current = pipelineController;
 
       try {
         if (!/\.pdf$/i.test(file.name)) {
@@ -177,15 +196,26 @@ export function usePdfUpload() {
             fileSize: file.size,
             mimeType: PDF_MIME_TYPE,
           }),
+          signal: pipelineController.signal,
         });
 
-        const preparePayload = (await prepareResponse.json()) as
+        const preparePayload = (await prepareResponse.json().catch(() => null)) as
           | PreparedUpload
-          | { error?: string };
+          | { error?: string }
+          | null;
 
-        if (!prepareResponse.ok || !("signedUrl" in preparePayload)) {
+        if (prepareResponse.status === 401) {
+          onAuthExpiredRef.current?.();
+          throw new Error("Your session has expired. Please sign in again.");
+        }
+
+        if (
+          !prepareResponse.ok ||
+          !preparePayload ||
+          !("signedUrl" in preparePayload)
+        ) {
           throw new Error(
-            "error" in preparePayload && preparePayload.error
+            preparePayload && "error" in preparePayload && preparePayload.error
               ? preparePayload.error
               : "Failed to prepare document upload.",
           );
@@ -227,18 +257,28 @@ export function usePdfUpload() {
           `/api/documents/${encodeURIComponent(preparedDocumentId)}/finalize`,
           {
             method: "POST",
+            signal: pipelineController.signal,
           },
         );
 
-        const finalizePayload = (await finalizeResponse.json()) as {
+        const finalizePayload = (await finalizeResponse
+          .json()
+          .catch(() => null)) as {
           error?: string;
-        };
+        } | null;
+
+        if (finalizeResponse.status === 401) {
+          onAuthExpiredRef.current?.();
+          throw new Error("Your session has expired. Please sign in again.");
+        }
 
         if (!finalizeResponse.ok) {
           throw new Error(
-            finalizePayload.error ?? "Failed to finalize uploaded document.",
+            finalizePayload?.error ?? "Failed to finalize uploaded document.",
           );
         }
+
+        isFinalized = true;
 
         setUploadState({
           phase: "processing",
@@ -253,16 +293,30 @@ export function usePdfUpload() {
             `/api/documents/${encodeURIComponent(preparedDocumentId)}/process`,
             {
               method: "POST",
+              signal: pipelineController.signal,
             },
           );
 
-          const processPayload = (await processResponse.json()) as {
+          const processPayload = (await processResponse
+            .json()
+            .catch(() => null)) as {
             error?: string;
             extraction?: {
               pageCount?: number;
               warning?: string | null;
             };
-          };
+          } | null;
+
+          if (processResponse.status === 401) {
+            onAuthExpiredRef.current?.();
+            setUploadState({
+              phase: "error",
+              progress: 0,
+              fileName: file.name,
+              message: "Your session has expired. Please sign in again.",
+            });
+            return;
+          }
 
           if (!processResponse.ok) {
             setUploadState({
@@ -270,19 +324,19 @@ export function usePdfUpload() {
               progress: 0,
               fileName: file.name,
               message:
-                processPayload.error ??
+                processPayload?.error ??
                 "PDF uploaded, but text extraction failed. You can retry from your library.",
             });
             router.refresh();
             return;
           }
 
-          const pageCount = processPayload.extraction?.pageCount;
+          const pageCount = processPayload?.extraction?.pageCount;
           const pageLabel =
             typeof pageCount === "number"
               ? ` (${pageCount} ${pageCount === 1 ? "page" : "pages"})`
               : "";
-          const warning = processPayload.extraction?.warning;
+          const warning = processPayload?.extraction?.warning;
 
           setUploadState({
             phase: "embedding",
@@ -295,6 +349,7 @@ export function usePdfUpload() {
           const embedResult = await runSerializedDocumentEmbedding(
             preparedDocumentId,
             {
+              signal: pipelineController.signal,
               onProgress: ({ processedChunks, totalChunks }) => {
                 setUploadState((prev) =>
                   prev.phase === "embedding"
@@ -312,11 +367,21 @@ export function usePdfUpload() {
           );
 
           if (!embedResult.ok) {
+            if (embedResult.aborted) {
+              setUploadState(INITIAL_UPLOAD_STATE);
+              return;
+            }
+            if (embedResult.status === 401) {
+              onAuthExpiredRef.current?.();
+            }
             setUploadState({
               phase: "error",
               progress: 0,
               fileName: file.name,
-              message: `PDF uploaded and extracted${pageLabel}, but indexing failed: ${embedResult.error}`,
+              message:
+                embedResult.status === 401
+                  ? embedResult.error
+                  : `PDF uploaded and extracted${pageLabel}, but indexing failed: ${embedResult.error}`,
             });
             router.refresh();
             return;
@@ -339,7 +404,15 @@ export function usePdfUpload() {
               : `"${file.name}" uploaded and indexed (${summaryParts}).`,
           });
           router.refresh();
-        } catch {
+        } catch (processError) {
+          if (
+            pipelineController.signal.aborted ||
+            (processError instanceof DOMException &&
+              processError.name === "AbortError")
+          ) {
+            setUploadState(INITIAL_UPLOAD_STATE);
+            return;
+          }
           setUploadState({
             phase: "error",
             progress: 0,
@@ -352,9 +425,10 @@ export function usePdfUpload() {
       } catch (error) {
         activeXhrRef.current = null;
         const isAbort =
-          error instanceof DOMException && error.name === "AbortError";
+          pipelineController.signal.aborted ||
+          (error instanceof DOMException && error.name === "AbortError");
 
-        if (preparedDocumentId) {
+        if (preparedDocumentId && !isFinalized) {
           await notifyUploadAbort(preparedDocumentId, {
             removeRecord: isAbort,
             reason:
@@ -382,6 +456,9 @@ export function usePdfUpload() {
           });
         }
       } finally {
+        if (pipelineAbortRef.current === pipelineController) {
+          pipelineAbortRef.current = null;
+        }
         isBusyRef.current = false;
       }
     },

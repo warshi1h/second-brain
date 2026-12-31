@@ -392,6 +392,39 @@ export function useNoteAutosave({
     return executeSave({ includeExpectedVersion: false });
   }, [clearDebounceTimer, executeSave]);
 
+  const cancelPendingSave = useCallback(async (): Promise<void> => {
+    clearDebounceTimer();
+    queuedResaveRef.current = false;
+    saveSeqRef.current += 1;
+
+    const controller = activeSaveAbortRef.current;
+    const inflightPromise = activeSavePromiseRef.current;
+    if (controller) {
+      controller.abort();
+      activeSaveAbortRef.current = null;
+    }
+
+    if (inflightPromise) {
+      try {
+        await inflightPromise;
+      } catch {
+        // Ignore aborted save rejection during cancellation.
+      } finally {
+        if (activeSavePromiseRef.current === inflightPromise) {
+          activeSavePromiseRef.current = null;
+        }
+      }
+    }
+
+    const currentDraft = draftRef.current;
+    const currentServer = serverNoteRef.current;
+    if (currentDraft && currentServer && !hasConflictRef.current) {
+      setSaveStatus(
+        hasUnsavedNoteChanges(currentDraft, currentServer) ? "dirty" : "saved",
+      );
+    }
+  }, [clearDebounceTimer]);
+
   const hasPendingChanges = Boolean(
     draft &&
       note &&
@@ -427,5 +460,6 @@ export function useNoteAutosave({
     retrySave,
     reloadLatestVersion,
     overwriteWithLocalEdits,
+    cancelPendingSave,
   };
 }

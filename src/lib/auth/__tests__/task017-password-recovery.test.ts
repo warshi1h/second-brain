@@ -8,6 +8,12 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import {
+  getCanonicalAuthOrigin,
+  getTrustedAuthOrigins,
+  isTrustedAuthOrigin,
+  resolveTrustedAuthOrigin,
+} from "../origin";
+import {
   extractRecoveryRedirectFromHash,
   hasRecoveryAmrClaim,
   hasRecoverySessionCookie,
@@ -32,6 +38,7 @@ interface MockRecoveryEnv {
   deletedCookies: string[];
   claims: Record<string, unknown> | null;
   user: { id: string; email: string } | null;
+  headers: Record<string, string>;
   resetPasswordCalls: Array<{ email: string; redirectTo?: string }>;
   resetPasswordError: { message: string; status?: number; code?: string } | null;
   verifyOtpResult: { error: { message: string } | null };
@@ -44,6 +51,9 @@ const mockEnv: MockRecoveryEnv = {
   deletedCookies: [],
   claims: null,
   user: null,
+  headers: {
+    origin: "https://second-brain-alpha-rouge-98.vercel.app",
+  },
   resetPasswordCalls: [],
   resetPasswordError: null,
   verifyOtpResult: { error: null },
@@ -94,10 +104,7 @@ require.cache[nextHeadersPath] = {
         mockEnv.deletedCookies.push(name);
       },
     }),
-    headers: async () =>
-      new Headers({
-        origin: "https://secondbrain.example.com",
-      }),
+    headers: async () => new Headers(mockEnv.headers),
   },
 } as unknown as NodeJS.Module;
 
@@ -304,9 +311,76 @@ test("mapRecoveryAuthError maps expired links, same password, weak password, and
   assert.match(rateLimited.message, /too many/i);
 });
 
+test("resolveTrustedAuthOrigin validates origin/host against trusted origins and rejects spoofed headers", () => {
+  const prodOrigin = "https://second-brain-alpha-rouge-98.vercel.app";
+  const previewEnv = {
+    NODE_ENV: "production",
+    VERCEL: "1",
+    VERCEL_ENV: "preview",
+    VERCEL_URL: "second-brain-git-fix.vercel.app",
+    VERCEL_PROJECT_PRODUCTION_URL: "second-brain-alpha-rouge-98.vercel.app",
+  } as unknown as NodeJS.ProcessEnv;
+
+  assert.equal(getTrustedAuthOrigins(previewEnv).has(prodOrigin), true);
+  assert.equal(
+    getTrustedAuthOrigins(previewEnv).has(
+      "https://second-brain-git-fix.vercel.app",
+    ),
+    true,
+  );
+  assert.equal(
+    resolveTrustedAuthOrigin({
+      originHeader: "https://second-brain-git-fix.vercel.app",
+      env: previewEnv,
+    }),
+    "https://second-brain-git-fix.vercel.app",
+  );
+
+  // Untrusted origin or forwarded host headers must never be echoed into redirectTo.
+  assert.equal(
+    resolveTrustedAuthOrigin({
+      originHeader: "https://evil.example.com",
+      env: previewEnv,
+    }),
+    prodOrigin,
+  );
+  assert.equal(
+    resolveTrustedAuthOrigin({
+      forwardedHost: "evil.example.com",
+      forwardedProto: "https",
+      env: previewEnv,
+    }),
+    prodOrigin,
+  );
+
+  // Loopback origins are allowed outside Vercel production and blocked in Vercel production.
+  const localEnv = { NODE_ENV: "development" } as unknown as NodeJS.ProcessEnv;
+  const vercelProdEnv = {
+    NODE_ENV: "production",
+    VERCEL: "1",
+    VERCEL_ENV: "production",
+  } as unknown as NodeJS.ProcessEnv;
+  assert.equal(isTrustedAuthOrigin("http://localhost:3000", localEnv), true);
+  assert.equal(isTrustedAuthOrigin("http://127.0.0.1:3198", localEnv), true);
+  assert.equal(isTrustedAuthOrigin("http://localhost:3000", vercelProdEnv), false);
+  assert.equal(getCanonicalAuthOrigin(localEnv), null);
+
+  // Spoofed Origin in local dev with no canonical fallback returns null cleanly.
+  assert.equal(
+    resolveTrustedAuthOrigin({
+      originHeader: "https://evil.example.com",
+      env: localEnv,
+    }),
+    null,
+  );
+});
+
 test("requestPasswordRecoveryAction sets /reset-password redirectTo, validates email, and avoids account enumeration", async () => {
   mockEnv.resetPasswordCalls = [];
   mockEnv.resetPasswordError = null;
+  mockEnv.headers = {
+    origin: "https://second-brain-alpha-rouge-98.vercel.app",
+  };
 
   const badForm = new FormData();
   badForm.set("email", "not-an-email");
@@ -323,8 +397,23 @@ test("requestPasswordRecoveryAction sets /reset-password redirectTo, validates e
   assert.match(okRes.message ?? "", /if an account exists/i);
   assert.deepEqual(mockEnv.resetPasswordCalls[0], {
     email: "tester@example.com",
-    redirectTo: "https://secondbrain.example.com/reset-password",
+    redirectTo: "https://second-brain-alpha-rouge-98.vercel.app/reset-password",
   });
+
+  // Spoofed untrusted Origin header falls back safely rather than using attacker domain
+  mockEnv.resetPasswordError = null;
+  mockEnv.headers = {
+    origin: "https://attacker.invalid",
+    host: "attacker.invalid",
+  };
+  await requestPasswordRecoveryAction({ status: "idle" }, okForm);
+  assert.notEqual(
+    mockEnv.resetPasswordCalls[1]?.redirectTo,
+    "https://attacker.invalid/reset-password",
+  );
+  mockEnv.headers = {
+    origin: "https://second-brain-alpha-rouge-98.vercel.app",
+  };
 
   // Rate limit still surfaces safely
   mockEnv.resetPasswordError = {
@@ -397,9 +486,18 @@ test("recovery sessions are explicitly isolated from dashboard and API routes ac
   );
   assert.equal(loginDuringRecovery.status, 200);
 
-  // Protected backend API auth context refuses incomplete recovery sessions
-  const apiCtx = await getAuthenticatedContext();
-  assert.equal(apiCtx, null);
+  // Protected backend API auth context refuses incomplete recovery sessions (cookie OR AMR claim)
+  const apiCtxDuringCookie = await getAuthenticatedContext();
+  assert.equal(apiCtxDuringCookie, null);
+
+  mockEnv.cookies = [];
+  mockEnv.claims = { sub: TEST_USER_ID, amr: [{ method: "recovery", timestamp: 2 }] };
+  const apiCtxDuringAmrOnly = await getAuthenticatedContext();
+  assert.equal(apiCtxDuringAmrOnly, null);
+
+  mockEnv.claims = { sub: TEST_USER_ID, amr: [{ method: "password", timestamp: 3 }] };
+  const apiCtxNormal = await getAuthenticatedContext();
+  assert.ok(apiCtxNormal !== null);
 
   // Completing recovery signs out and deletes recovery cookie
   mockEnv.signOutCalls = 0;

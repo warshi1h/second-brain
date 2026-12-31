@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DocumentList } from "@/features/library/components/document-list";
 import { PdfUploadDropzone } from "@/features/library/components/pdf-upload-dropzone";
@@ -16,8 +17,13 @@ export function LibraryWorkspace({
   documents,
   indexedKnowledgeCount,
 }: LibraryWorkspaceProps) {
+  const [isAuthExpired, setIsAuthExpired] = useState(false);
+  const handleAuthExpired = useCallback(() => {
+    setIsAuthExpired(true);
+  }, []);
+
   const { uploadState, isUploading, uploadPdf, cancelUpload, resetFeedback } =
-    usePdfUpload();
+    usePdfUpload({ onAuthExpired: handleAuthExpired });
   const [highlightedDocumentId, setHighlightedDocumentId] = useState<
     string | null
   >(null);
@@ -55,6 +61,23 @@ export function LibraryWorkspace({
 
   return (
     <div className="space-y-8">
+      {isAuthExpired ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--status-error-border)] bg-[var(--status-error-bg)] px-4 py-3 text-xs text-[var(--status-error-text)] sm:text-sm"
+        >
+          <span>
+            Your session has expired. Sign in again to upload, search, or manage your PDFs.
+          </span>
+          <Link
+            href="/login"
+            className="rounded border border-[var(--status-error-border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--status-error-text)] hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-vermilion)]"
+          >
+            Sign in
+          </Link>
+        </div>
+      ) : null}
+
       <PdfUploadDropzone
         uploadState={uploadState}
         isUploading={isUploading}
@@ -67,11 +90,13 @@ export function LibraryWorkspace({
         documents={documents}
         indexedKnowledgeCount={indexedKnowledgeCount}
         onLocateDocument={handleLocateDocument}
+        onAuthExpired={handleAuthExpired}
       />
 
       <DocumentList
         documents={documents}
         highlightedDocumentId={highlightedDocumentId}
+        onAuthExpired={handleAuthExpired}
       />
     </div>
   );

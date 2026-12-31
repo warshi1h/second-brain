@@ -333,6 +333,9 @@ export function useNotesWorkspace({
       { readonly ok: true } | { readonly ok: false; readonly error: string }
     > => {
       onCancelNoteIndexing?.(noteId);
+      if (activeNote?.id === noteId) {
+        await autosave.cancelPendingSave();
+      }
       const res = await deleteNoteRequest(noteId);
       if (!res.ok) {
         if (res.status === 401) {
@@ -349,7 +352,7 @@ export function useNotesWorkspace({
       }
       return { ok: true };
     },
-    [activeNote?.id, onCancelNoteIndexing, syncNoteRoute],
+    [activeNote?.id, autosave, onCancelNoteIndexing, syncNoteRoute],
   );
 
   const refreshList = useCallback(() => {
@@ -403,6 +406,10 @@ export function useNotesWorkspace({
     return combined;
   }, [notes, selectedTag]);
 
+  const markAuthExpired = useCallback(() => {
+    setIsAuthExpired(true);
+  }, []);
+
   return {
     notes,
     limit,
@@ -424,6 +431,7 @@ export function useNotesWorkspace({
     actionError,
     setActionError,
     isAuthExpired,
+    markAuthExpired,
     autosave,
     selectNote,
     createNewNote,

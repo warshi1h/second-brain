@@ -14,6 +14,8 @@ export type EmbedClientResult =
   | {
       readonly ok: false;
       readonly error: string;
+      readonly status?: number;
+      readonly aborted?: boolean;
     };
 
 // Client-side per-document lock guaranteeing serialized slice requests from this tab.
@@ -24,10 +26,19 @@ export async function runSerializedDocumentEmbedding(
   documentId: string,
   options: {
     readonly force?: boolean;
+    readonly signal?: AbortSignal;
     readonly onProgress?: (progress: EmbeddingProgressUpdate) => void;
     readonly onSliceComplete?: () => void;
   } = {},
 ): Promise<EmbedClientResult> {
+  if (options.signal?.aborted) {
+    return {
+      ok: false,
+      error: "Embedding request was canceled.",
+      aborted: true,
+    };
+  }
+
   if (activeEmbeddingDocIds.has(documentId)) {
     return {
       ok: false,
@@ -44,6 +55,14 @@ export async function runSerializedDocumentEmbedding(
     let lastTotal = 0;
 
     while (true) {
+      if (options.signal?.aborted) {
+        return {
+          ok: false,
+          error: "Embedding request was canceled.",
+          aborted: true,
+        };
+      }
+
       const response = await fetch(
         `/api/documents/${encodeURIComponent(documentId)}/embed`,
         {
@@ -53,12 +72,13 @@ export async function runSerializedDocumentEmbedding(
             ...(attemptId ? { attemptId } : {}),
             ...(forceNext ? { force: true } : {}),
           }),
+          signal: options.signal,
         },
       );
 
       forceNext = false;
 
-      const payload = (await response.json()) as {
+      const payload = (await response.json().catch(() => null)) as {
         error?: string;
         embedding?: {
           done?: boolean;
@@ -66,13 +86,22 @@ export async function runSerializedDocumentEmbedding(
           processedChunks?: number;
           totalChunks?: number;
         };
-      };
+      } | null;
 
-      if (!response.ok || !payload.embedding) {
+      if (response.status === 401) {
         return {
           ok: false,
+          status: 401,
+          error: "Your session has expired. Please sign in again.",
+        };
+      }
+
+      if (!response.ok || !payload?.embedding) {
+        return {
+          ok: false,
+          status: response.status,
           error:
-            payload.error ??
+            payload?.error ??
             "Failed to generate embeddings for this document.",
         };
       }
@@ -104,6 +133,17 @@ export async function runSerializedDocumentEmbedding(
       options.onSliceComplete?.();
     }
   } catch (error) {
+    if (
+      options.signal?.aborted ||
+      (error instanceof DOMException && error.name === "AbortError")
+    ) {
+      return {
+        ok: false,
+        error: "Embedding request was canceled.",
+        aborted: true,
+      };
+    }
+
     return {
       ok: false,
       error:

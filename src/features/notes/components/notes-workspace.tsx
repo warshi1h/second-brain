@@ -68,6 +68,7 @@ export function NotesWorkspace({
     actionError,
     setActionError,
     isAuthExpired,
+    markAuthExpired,
     autosave,
     selectNote,
     createNewNote,
@@ -91,9 +92,10 @@ export function NotesWorkspace({
   useEffect(() => {
     applyExternalUpdateRef.current = applyExternalNoteUpdate;
     authExpiredCallbackRef.current = () => {
+      markAuthExpired();
       setActionError("Your session has expired. Please sign in again.");
     };
-  }, [applyExternalNoteUpdate, setActionError]);
+  }, [applyExternalNoteUpdate, markAuthExpired, setActionError]);
 
   const handleSelectNote = async (noteId: string) => {
     const ok = await selectNote(noteId);
