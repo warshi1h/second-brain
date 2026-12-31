@@ -8,6 +8,7 @@ import {
   NotesIcon,
   SparklesIcon,
 } from "@/components/ui/icons";
+import { LocalTimestamp } from "@/components/ui/local-timestamp";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import {
   buildCitationPreview,
@@ -34,12 +35,6 @@ const STARTER_PROMPTS = [
   "What key definitions or formulas appear in my library?",
   "Compare ideas from my personal notes with my saved PDFs.",
 ] as const;
-
-const MESSAGE_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
 
 export function ChatMessageList({
   messages,
@@ -298,14 +293,11 @@ export function ChatMessageList({
                         ) : null}
                       </div>
 
-                      <time
-                        dateTime={message.createdAt}
+                      <LocalTimestamp
+                        value={message.createdAt}
+                        preset="time"
                         className="font-mono text-[10px] text-[var(--text-subtle)]"
-                      >
-                        {MESSAGE_TIME_FORMATTER.format(
-                          new Date(message.createdAt),
-                        )}
-                      </time>
+                      />
                     </div>
 
                     {isUser ? (

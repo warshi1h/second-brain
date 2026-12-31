@@ -9,6 +9,7 @@ import {
   TrashIcon,
 } from "@/components/ui/icons";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
+import { LocalTimestamp } from "@/components/ui/local-timestamp";
 import { NoteTagsInput } from "@/features/notes/components/note-tags-input";
 import {
   NOTE_CONTENT_MAX_BYTES,
@@ -48,12 +49,7 @@ interface NoteEditorProps {
   readonly onTriggerIndexing: (options?: { readonly force?: boolean }) => void;
 }
 
-const SAVED_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
-  timeZone: "UTC",
-});
+const SAVED_STATUS_IDLE_FALLBACK = "Saved";
 
 export function NoteEditor({
   note,
@@ -243,9 +239,17 @@ export function NoteEditor({
                     ? "Version conflict detected"
                     : saveStatus === "error"
                       ? "Save failed"
-                      : lastSavedAt
-                        ? `Saved · ${SAVED_TIME_FORMATTER.format(new Date(lastSavedAt))}`
-                        : "Saved"}
+                      : lastSavedAt ? (
+                        <>
+                          Saved ·{" "}
+                          <LocalTimestamp
+                            value={lastSavedAt}
+                            preset="timeWithSeconds"
+                          />
+                        </>
+                      ) : (
+                        SAVED_STATUS_IDLE_FALLBACK
+                      )}
             </span>
 
             <span aria-hidden="true" className="text-[var(--border-strong)]">

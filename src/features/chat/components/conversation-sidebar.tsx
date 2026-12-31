@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ChatIcon, PlusIcon, RefreshIcon, TrashIcon } from "@/components/ui/icons";
+import { LocalTimestamp } from "@/components/ui/local-timestamp";
 import { DeleteConversationDialog } from "@/features/chat/components/delete-conversation-dialog";
 import { CONVERSATION_TITLE_MAX_LENGTH } from "@/lib/chat/constants";
 import type { ConversationSummary } from "@/types/chat";
@@ -23,14 +24,6 @@ interface ConversationSidebarProps {
     conversationId: string,
   ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }>;
 }
-
-const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
 
 export function ConversationSidebar({
   conversations,
@@ -288,9 +281,10 @@ export function ConversationSidebar({
                         {conversation.title}
                       </p>
                       <p className="mt-0.5 font-mono text-[10px] text-[var(--text-subtle)]">
-                        {DATE_TIME_FORMATTER.format(
-                          new Date(conversation.updatedAt),
-                        )}
+                        <LocalTimestamp
+                          value={conversation.updatedAt}
+                          preset="dateTime"
+                        />
                       </p>
                     </button>
 

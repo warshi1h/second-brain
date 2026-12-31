@@ -4,11 +4,10 @@ Chronological summary of completed project milestones in **Second Brain**, based
 
 ---
 
-## Deployment & Live Verification Status
+## Current Verification & Deployment State
 
-- **Task 012 Remote Migration (Applied 2026-12-21):** [`supabase/migrations/20261212100000_notes_knowledge_management.sql`](./supabase/migrations/20261212100000_notes_knowledge_management.sql) is **applied remotely** on `rhvlyfxwwoshkpouqqbm`. All 6 migrations were verified via `pnpm exec supabase migration list --remote`, remote schema tables/indexes (`public.notes`, `documents_note_id_key`, `documents_user_source_type_created_idx`, `notes_user_pinned_updated_idx`, `notes_tags_gin_idx`) were verified via `supabase inspect db`, live `/api/health/supabase` (`200 ok`) and unauthenticated `401`/`307` API guards passed against Next.js `pnpm build`, and live Gemini API (`gemini-embedding-2` 768-dim + `GEMINI_CHAT_MODEL`) connectivity succeeded.
-- **Authenticated Live End-to-End Testing (Task 012 — Pending):** Live authenticated testing of Notes CRUD (`/dashboard/notes`, `/api/notes/*`), Note indexing (`POST /api/notes/[id]/embed`), and unified PDF + Note semantic search and RAG chat remains **pending** an authenticated test account / browser session (`mailer_autoconfirm: false` on hosted Auth).
-- **Local Reliability Follow-ups (Uncommitted):** Hardened client-side Note indexing against stale-version response overwrites (`use-note-indexing.ts`, `use-notes-workspace.ts`, `src/lib/notes/ui.ts`) and expanded multi-tag input capacity (`note-tags-input.tsx`), alongside updating [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md) for Task 012.
+- **Database Schema & Remote Migrations:** All six SQL migrations under [`supabase/migrations/`](./supabase/migrations) (through `20261212100000_notes_knowledge_management.sql`) are **applied remotely** on Supabase project `rhvlyfxwwoshkpouqqbm`.
+- **Production Deployment:** Deployed on **Vercel** ([`vercel.json`](./vercel.json)), with manual Supabase Auth URL Configuration (Site URL, redirect allowlists, and reset-password template) tracked in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md).
 
 ---
 
@@ -48,3 +47,23 @@ Chronological summary of completed project milestones in **Second Brain**, based
 - **Stages 2C–2D (Notes Service & API):** Implemented RLS-scoped Notes CRUD services (`3f9cc0b`) and authenticated `/api/notes` and `/api/notes/[id]` routes with optimistic `expectedContentVersion` concurrency (`409`) and `512 KiB` body limits (`f2f40ab`, `a0180ff`).
 - **Stage 2E (Notes Frontend & Shared Markdown):** Extracted neutral shared [`MarkdownRenderer`](./src/components/ui/markdown-renderer.tsx) (`80fbf0b`) and built `/dashboard/notes` with `Write` / `Split` / `Preview` Markdown modes, tag/pin management, search/filters, pagination, debounced autosave (`800ms`) with conflict recovery, delete confirmation, and dashboard navigation/stats integration (`5ac44a8`).
 - **Stage 2F (Note Indexing & AI Integration):** Implemented fenced Note embedding (`POST /api/notes/[id]/embed` and `1,400ms` post-save indexing hook), `All` / `PDFs only` / `Notes only` filtering in Semantic Search (`310999d`), and Notes-aware RAG grounding prompts, `message_sources` mapping, and `PDF` / `Note` citations with deleted-note fallbacks in AI Chat (`d9e49da`).
+
+### Task 013 — Automated Test Runner, Playwright E2E & Notes/Security Fixes
+- Added unified `jiti` unit test runner ([`scripts/run-unit-tests.mjs`](./scripts/run-unit-tests.mjs)), Playwright E2E configuration ([`playwright.config.ts`](./playwright.config.ts)), and live browser specs covering auth guards, live PDF/Notes/RAG workflows, and two-user RLS isolation ([`e2e/`](./e2e)).
+- Fixed PostgREST relationship disambiguation in Notes queries (`documents!notes_document_user_fkey!inner`), resolved `NoteEditor` hydration mismatch, prevented stale indexing responses from overwriting newer note versions, and hardened document API auth-before-read and `Cache-Control: no-store` headers.
+
+### Tasks 014–018 — Production Readiness, Password Recovery & Two-User RLS Verification
+- Implemented bounded streaming JSON request-body checks (`src/lib/http/request-body.ts`), global Vercel security headers ([`vercel.json`](./vercel.json)), and sanitized database/storage error mapping.
+- Implemented complete Supabase password recovery (`/forgot-password`, `/reset-password`, `/auth/confirm`, hash fallback & URL token scrubbing, and `sb_recovery_only` / `recovery` AMR session isolation).
+- Verified live multi-page PDF upload, Storage persistence, Notes workflows, mixed-source RAG, and two-user DB/Storage isolation (`e2e/two-user-rls.spec.ts`), documented in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md).
+
+### UI Redesign (Iterations 1 & 2) & Brand Identity
+- Redesigned Second Brain with a Warm Paper (`#F6F2E9`) light default theme, user-selectable Midnight Ink (`#0F1726`) dark mode (`ThemeToggle` persisted in `sb_theme`), `Newsreader` / `Plus Jakarta Sans` / `JetBrains Mono` typography, and the two-tone geometric `"S"` [`BrandLogo`](./src/components/ui/brand-mark.tsx) + [`icon.svg`](./src/app/icon.svg).
+
+### Gemini AI Generation Reliability & Timeout Hardening
+- Increased chat generation tolerance to up to `3` total attempts with exponential backoff and jitter (`Retry-After` / `RetryInfo` support), `LOW` thinking level, `38s` per-attempt timeout, `47s` generation deadline, `50s` shared request budget under Vercel's `60s` `maxDuration`, depth-bounded `.cause` error classification, and strictly allowlisted non-secret diagnostic logs.
+
+### Production Finalisation Hardening
+- Extended `getAuthenticatedContext()` to enforce JWT `recovery` AMR claim isolation alongside `sb_recovery_only` cookies, and restricted `getSafeOrigin()` in [`src/services/auth/actions.ts`](./src/services/auth/actions.ts) via [`resolveTrustedAuthOrigin()`](./src/lib/auth/origin.ts) against explicitly trusted origins.
+- Eliminated the Notes autosave/delete race by cancelling pending debounce timers and aborting in-flight saves before deleting the active note.
+- Updated `POST /api/documents/[id]/abort` to reject non-empty malformed JSON (`400` + `no-store`) while preserving empty-body defaults, standardized `401` session-expiry handling and `AbortSignal` cleanup across Library PDF/search/embedding workflows, added shared `Tab`/`Shift+Tab` modal focus trapping (`ConfirmDeleteDialog`), and replaced fixed UTC displays with hydration-safe [`LocalTimestamp`](./src/components/ui/local-timestamp.tsx).

@@ -117,7 +117,7 @@ flowchart TD
   - Markdown Notes preserve paragraph, single-line, and sentence boundaries in `chunkNoteContent()`, fence indexing by `(attempt_id, content_version, content_hash)`, and preserve existing chunks/embeddings on metadata-only edits (`tags`, `isPinned`).
 - **Semantic Retrieval & RAG Generation (`src/services/search/`, `src/services/ai/`, `src/lib/chat/`, `src/lib/gemini/`)**:
   - `searchUserDocuments()` embeds the query with prefix `task: search result | query: <query>` and invokes `public.match_document_chunks`.
-  - `askRagQuestion()` retrieves up to 10 passages (`matchCount`), returns a deterministic fallback when zero matches qualify, and persists user/assistant turns plus `message_sources` only after answer generation succeeds.
+  - `askRagAssistant()` retrieves up to 10 passages (`matchCount`), returns a deterministic fallback when zero matches qualify, and persists user/assistant turns plus `message_sources` only after answer generation succeeds.
 - **Gemini Reliability & Error Diagnostics (`src/lib/gemini/`)**:
   - **Shared Request Deadline**: RAG requests share a `50s` total AI execution budget across query embedding and answer generation (leaving `10s` headroom under Vercel's `60s` route `maxDuration` for database persistence and response serialization) while forwarding abort signals to both stages.
   - **Bounded Retries & Backoff**: `generateRagAnswer()` executes up to `3` total attempts when the shared deadline permits, using exponential backoff with jitter (`1,000ms`–`8,000ms` base plus `0–500ms` jitter) and honoring available HTTP `Retry-After` headers and Google JSON `RetryInfo` delays.
@@ -227,7 +227,7 @@ Open [http://localhost:3000](http://localhost:3000).
 - **User Ownership & RLS**: Row-Level Security is enabled on all eight application tables (`documents`, `notes`, `document_pages`, `document_chunk_staging`, `document_chunks`, `conversations`, `messages`, `message_sources`) using `(SELECT auth.uid()) = user_id` policies for `authenticated` users only (`anon` and `PUBLIC` grants revoked). Composite foreign keys (`(document_id, user_id)`, `(note_id, user_id)`, `(message_id, user_id)`) prevent cross-user association even at the relational level. All database RPCs use `SECURITY INVOKER` with `SET search_path = ''`.
 - **Private Storage**: Uploaded PDFs reside in the private `documents` bucket (`public = false`, `25 MiB` max, `application/pdf` only) keyed at `<user_id>/<document_id>/<filename>.pdf`, with `SELECT` / `INSERT` / `DELETE` RLS policies restricted to the user's top-level folder and no `UPDATE` policy.
 - **Authenticated API Access**: Route Handlers under [`src/app/api/`](./src/app/api) validate user sessions via `getAuthenticatedContext()` before reading request payloads or querying the database, return `401` + `Cache-Control: no-store` on unauthenticated calls, return `404` on inaccessible/cross-user IDs, and withhold raw SQL details and stack traces.
-- **Recovery Session Isolation**: Password-reset sessions verified via `/auth/confirm?type=recovery` or `/reset-password` set an `httpOnly` `sb_recovery_only` cookie and/or carry the `recovery` AMR claim. Both [`src/lib/supabase/proxy.ts`](./src/lib/supabase/proxy.ts) and [`src/app/dashboard/layout.tsx`](./src/app/dashboard/layout.tsx) redirect recovery sessions away from `/dashboard*`, while `getAuthenticatedContext()` rejects recovery sessions from `/api/*` endpoints until password update signs out cleanly.
+- **Recovery Session Isolation & Origin Validation**: Password-reset sessions verified via `/auth/confirm?type=recovery` or `/reset-password` set an `httpOnly` `sb_recovery_only` cookie and carry the `recovery` AMR claim. [`src/lib/supabase/proxy.ts`](./src/lib/supabase/proxy.ts) and [`src/app/dashboard/layout.tsx`](./src/app/dashboard/layout.tsx) redirect recovery sessions away from `/dashboard*`, while `getAuthenticatedContext()` checks both the `sb_recovery_only` cookie and JWT `recovery` AMR claims to reject recovery sessions from `/api/*` endpoints until password update completes. Auth email links (`redirectTo`, `emailRedirectTo`) are restricted via [`resolveTrustedAuthOrigin()`](./src/lib/auth/origin.ts) to explicitly configured or platform-verified origins (`NEXT_PUBLIC_APP_URL`, `AUTH_TRUSTED_ORIGINS`, Vercel deployment URLs, or local loopback outside Vercel production).
 - **Server-Side Gemini Credentials**: [`src/lib/gemini/`](./src/lib/gemini) and server embedding/RAG services are guarded with `import "server-only"`, keeping `GEMINI_API_KEY` and `GEMINI_CHAT_MODEL` strictly on the server without `NEXT_PUBLIC_` exposure.
 
 ---
@@ -248,14 +248,14 @@ pnpm test:e2e               # Run Playwright browser suite against `next start -
 
 ### Latest Completed Verification Run
 
-The counts below reflect the results observed during the **Task 018** verification pass prior to finalizing documentation updates (not an automated guarantee for subsequent edits):
+The counts below reflect the results observed during the **Production Finalisation** verification pass across current application code and tests:
 
 | Check | Command | Observed Result | Scope & Notes |
 |---|---|---|---|
-| **Unit & Integration** | `pnpm test` | **90 / 90 passed** (12 suites, 0 failed, 0 skipped) | Covers auth/recovery isolation, PDF validation/chunking/embedding, search RPC/API mapping, RAG/Markdown sanitizer, Notes validation/CRUD/API/UI/embedding, and request body bounds. |
+| **Unit & Integration** | `pnpm test` | **94 / 94 passed** (12 suites, 0 failed, 0 skipped) | Covers auth/recovery isolation & trusted origin validation, PDF validation/abort/chunking/embedding, search RPC/API mapping, RAG/Markdown sanitizer, Notes validation/CRUD/API/UI/embedding, dialog/timestamp helpers, and request body bounds. |
 | **ESLint** | `pnpm lint` | **Passed** (0 errors) | Full repository lint check. |
 | **TypeScript** | `pnpm exec tsc --noEmit` | **Passed** (0 errors) | Strict type checking across `src/` and `e2e/`. |
-| **End-to-End (Live)** | `pnpm test:e2e` | **11 / 11 passed** (0 failed, 0 skipped) | Ran outside the Windows sandbox against live Supabase + Gemini: public/recovery/anonymous-RLS guards (`8/8`), full authenticated PDF/Notes/Search/RAG/cleanup + responsive dashboard viewports (`2/2`), and two-user DB/Storage/API/search isolation (`1/1`). Live Supabase recovery email inbox delivery requires a real inbox outside Playwright. |
+| **End-to-End (Live)** | `pnpm test:e2e` | **12 / 12 passed** (0 failed, 0 skipped) | Ran outside the Windows sandbox against live Supabase + Gemini: public/recovery/theme/anonymous-RLS guards (`9/9`), full authenticated PDF/Notes/Search/RAG/cleanup + responsive dashboard viewports (`2/2`), and two-user DB/Storage/API/search isolation (`1/1`). Live Supabase recovery email inbox delivery requires a real inbox outside Playwright. |
 | **Production Build** | `pnpm build` | **Passed** (outside Windows sandbox) | Built all App Router pages, dynamic API routes, and Proxy (`next build` inside a restricted Windows sandbox hits a Turbopack `unpdf` NTFS junction `os error 5` restriction). |
 
 ---
@@ -277,6 +277,7 @@ Core knowledge workflows (authentication, password recovery, private PDF pipelin
 - **OCR Support**: Extract text from scanned or image-only PDFs that lack selectable embedded text.
 - **Hybrid Search**: Combine PostgreSQL full-text keyword ranking (`tsvector`) with `pgvector` semantic similarity.
 - **Background Processing Queues**: Asynchronous worker queues for documents exceeding the current serverless `200`-page / `500`-chunk limits.
+- **Distributed Rate Limiting**: Cross-instance per-user rate limiting (e.g., Redis/Upstash or edge quotas) across AI generation, search, and document/note indexing endpoints (not bundled in the current deployment, which relies on upstream Gemini HTTP `429` handling and single-tab client locks).
 - **Workspace Settings Controls**: User-configurable chat model defaults, citation preferences, and connected integrations on `/dashboard/settings`.
 
 ---

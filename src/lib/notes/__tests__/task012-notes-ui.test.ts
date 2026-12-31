@@ -461,6 +461,65 @@ test("NotesSidebar, NoteEditor, and DeleteNoteDialog render loading, empty, mark
   );
   assert.match(deleteHtml, /Delete note\?/);
   assert.match(deleteHtml, /Architecture Notes/);
+  assert.match(deleteHtml, /aria-modal="true"/);
+  assert.match(deleteHtml, /tabindex="-1"/i);
+
+  const { LocalTimestamp, formatTimestamp } = loadWorkspaceTsModule<
+    typeof import("../../../components/ui/local-timestamp")
+  >(path.resolve(process.cwd(), "src/components/ui/local-timestamp.tsx"));
+  const { DeleteDocumentDialog } = loadWorkspaceTsModule<
+    typeof import("../../../features/library/components/delete-document-dialog")
+  >(
+    path.resolve(
+      process.cwd(),
+      "src/features/library/components/delete-document-dialog.tsx",
+    ),
+  );
+  const { DeleteConversationDialog } = loadWorkspaceTsModule<
+    typeof import("../../../features/chat/components/delete-conversation-dialog")
+  >(
+    path.resolve(
+      process.cwd(),
+      "src/features/chat/components/delete-conversation-dialog.tsx",
+    ),
+  );
+
+  assert.equal(
+    formatTimestamp("2026-12-20T15:04:05Z", "date", { useUtc: true }),
+    "Dec 20, 2026",
+  );
+  const timeMarkup = renderToStaticMarkup(
+    React.createElement(LocalTimestamp, {
+      value: "2026-12-20T15:04:05Z",
+      preset: "date",
+    }),
+  );
+  assert.match(timeMarkup, /dateTime="2026-12-20T15:04:05Z"/);
+  assert.match(timeMarkup, /Dec 20, 2026/);
+
+  const deleteDocHtml = renderToStaticMarkup(
+    React.createElement(DeleteDocumentDialog, {
+      documentTitle: "Spec PDF",
+      isDeleting: false,
+      errorMessage: null,
+      onConfirm: () => undefined,
+      onCancel: () => undefined,
+    }),
+  );
+  assert.match(deleteDocHtml, /Delete document\?/);
+  assert.match(deleteDocHtml, /aria-modal="true"/);
+
+  const deleteConvHtml = renderToStaticMarkup(
+    React.createElement(DeleteConversationDialog, {
+      conversationTitle: "RAG Thread",
+      isDeleting: false,
+      errorMessage: null,
+      onConfirm: () => undefined,
+      onCancel: () => undefined,
+    }),
+  );
+  assert.match(deleteConvHtml, /Delete conversation\?/);
+  assert.match(deleteConvHtml, /aria-modal="true"/);
 });
 
 test("notes-client maps 409 conflict, 401 expiry, and abort cleanly", async () => {

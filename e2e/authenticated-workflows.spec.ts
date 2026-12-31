@@ -215,7 +215,14 @@ test.describe("Authenticated End-to-End Workflows (Requires Confirmed Test Crede
 
       // --- 5. Cleanup created Note & PDF via UI and confirm DB/Storage removal ---
       await page.goto(`/dashboard/notes?note=${encodeURIComponent(createdNoteId ?? "")}`);
+      await page.locator("#note-markdown-editor").fill(`${noteBody}\n\nUnsaved trailing edit before delete.`);
       await page.getByRole("button", { name: new RegExp(`Delete ${noteTitle}`, "i") }).click();
+      // Verify Tab focus stays trapped inside the confirmation dialog
+      await expect(page.getByRole("button", { name: /^Cancel$/i })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: /delete note/i })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: /^Cancel$/i })).toBeFocused();
       await page.getByRole("button", { name: /delete note/i }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       if (createdNoteId) {

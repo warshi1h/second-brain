@@ -6,7 +6,9 @@
 
 - **Base Path**: `/api` (Next.js App Router Route Handlers under `src/app/api/`)
 - **Data Format**: `application/json; charset=utf-8`
-- **Authentication**: Protected endpoints resolve the authenticated user via `supabase.auth.getUser()` using session cookies; unauthenticated requests return `401 Unauthorized` (`{ "error": "..." }`).
+- **Caching**: Protected endpoints return `Cache-Control: no-store`.
+- **Authentication**: Protected endpoints resolve the authenticated user via `getAuthenticatedContext()` (`supabase.auth.getUser()` + `supabase.auth.getClaims()`) using session cookies before reading request bodies or querying data. Unauthenticated requests or incomplete password-recovery sessions (`sb_recovery_only` cookie or `recovery` AMR claim) return `401 Unauthorized` (`{ "error": "..." }` or `{ "error": "...", "code": "UNAUTHORIZED" }`).
+- **Rate Limiting Note**: Upstream Gemini HTTP `429` limits are surfaced cleanly; application-level distributed rate limiting (e.g., Redis/Upstash or edge quotas) is documented as a future hardening enhancement and is not bundled.
 
 ---
 
@@ -19,7 +21,7 @@
 - `GET /api/documents` — List authenticated user's documents ordered by `created_at DESC`.
 - `POST /api/documents/prepare` — Validate PDF metadata (`fileName`, `fileSize <= 25 MiB`, `mimeType = "application/pdf"`), insert a `public.documents` row (`status = 'uploading'`) owned by `auth.uid()`, and return `{ documentId, filePath, signedUrl, token }`.
 - `POST /api/documents/[id]/finalize` — Verify the object exists in private Storage, inspect bytes `0..4` for the `%PDF-` header, and transition `status` to `'ready'` (or clean up & mark `'failed'` on invalid content).
-- `POST /api/documents/[id]/abort` — Clean up partial Storage objects and remove or mark `'failed'` an aborted/interrupted upload.
+- `POST /api/documents/[id]/abort` — Clean up partial Storage objects and remove or mark `'failed'` an aborted/interrupted upload. Accepts an optional JSON body (`max 16 KiB`: `{ reason?: string, removeRecord?: boolean }`); empty bodies fall back to defaults (`200 OK`), while non-empty malformed or non-object JSON returns `400 Bad Request` (`Cache-Control: no-store`).
 - `GET /api/documents/[id]/download` — Verify ownership and `status = 'ready'`, returning a 60-second signed Storage URL (`?download=1` adds attachment filename disposition).
 - `DELETE /api/documents/[id]` — Delete the Storage object first (tolerating already-absent objects for retry safety) and delete the `public.documents` record.
 
@@ -88,17 +90,26 @@ All Notes routes set `dynamic = "force-dynamic"`, return `Cache-Control: no-stor
   - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `404 NOT_FOUND`, `409 VERSION_CONFLICT` / `EMBEDDING_IN_PROGRESS`, `413 PAYLOAD_TOO_LARGE`, `422 EMPTY_NOTE` / `TOKEN_LIMIT_EXCEEDED`, `429 RATE_LIMITED`, `502`/`503 EMBEDDING_UNAVAILABLE`, `504 TIMEOUT`, `500 NOTE_FAILED`.
 
 ### Grounded RAG Chat & Conversations (Task 011 & Task 012 Stage 2F)
+All AI chat endpoints set `dynamic = "force-dynamic"`, return `Cache-Control: no-store`, authenticate via `getAuthenticatedContext()` prior to parsing request payloads, enforce bounded request bodies (`32 KiB`), and return `{ error: string, code: ChatErrorCode }` on failure.
+
 - `POST /api/ai/ask` — Authenticated grounded RAG Q&A across indexed PDFs and Notes (`runtime = "nodejs"`, `maxDuration = 60`, `Cache-Control: no-store`).
-  - **Request Body (`application/json`)**: `{ question, conversationId?, matchThreshold?, matchCount? }`.
-  - **Execution**: Retrieves ranked PDF and Note chunks via `searchUserDocuments()`, returns a deterministic insufficient-evidence fallback on zero matches (skipping Gemini generation), or synthesizes a grounded Markdown response via `gemini-3.8-flash` (overridable via `GEMINI_CHAT_MODEL`) before persisting `conversations`, `messages`, and `message_sources`.
-  - **Success Response (`200 OK`)**: `{ conversation, userMessage, assistantMessage, groundedMatchCount }`, where each citation in `sources` includes `sourceType` (`"pdf" | "note"`) and `noteId` alongside `documentId`, `documentTitle`, `chunkIndex`, `pageNumber`, `content`, and `similarity`.
-- `GET /api/ai/conversations` — List authenticated user conversations ordered by `updated_at DESC`.
-- `GET /api/ai/conversations/[id]` — Fetch conversation thread messages and source-aware (`PDF` / `Note`) citations.
-- `PATCH /api/ai/conversations/[id]` — Rename a user-owned conversation (`{ title }`).
-- `DELETE /api/ai/conversations/[id]` — Delete a user-owned conversation and cascade-remove its messages/sources.
+  - **Request Body (`application/json`, max 32 KiB)**: `{ question: string (2..2000 chars), conversationId?: string (UUID), matchThreshold?: number | string (0.0..1.0, default 0.45), matchCount?: number | string (1..10, default 8) }`.
+  - **Execution**:
+    - Verifies optional existing conversation ownership (`404 NOT_FOUND` if missing or owned by another user) and loads up to `6` recent history turns (trimmed to `6,000` chars).
+    - Retrieves ranked PDF and Note chunks via `searchUserDocuments()` within a shared `50s` total AI budget (`10s` headroom below Vercel's `60s` limit) and forwards client request cancellation (`request.signal`).
+    - When retrieval returns `0` matches, returns a deterministic insufficient-evidence fallback without invoking Gemini generation.
+    - Otherwise generates a grounded Markdown answer via `gemini-3.8-flash` (overridable via `GEMINI_CHAT_MODEL`) with `thinkingLevel: "LOW"`, `38s` per-attempt timeout, `47s` generation deadline cap, and up to `3` total attempts (exponential backoff + jitter respecting `Retry-After` / `RetryInfo` for transient failures).
+    - Persists `conversations`, `messages`, and deduplicated `message_sources` only after generation succeeds, with compensating cleanup on partial write failure.
+  - **Success Response (`200 OK`)**: `{ conversation, userMessage, assistantMessage, groundedMatchCount }`, where each citation in `sources` includes `sourceId?`, `sourceType` (`"pdf" | "note"`), `noteId`, `documentId`, `documentTitle`, `fileName`, `chunkId`, `chunkIndex`, `pageNumber`, `content`, and `similarity`.
+  - **Errors**: `401 UNAUTHORIZED`, `400 INVALID_REQUEST`, `404 NOT_FOUND`, `413` oversized JSON (`INVALID_REQUEST`), `429 RATE_LIMITED`, `502`/`503 AI_UNAVAILABLE`, `504 TIMEOUT`, `500 CHAT_FAILED`.
+- `GET /api/ai/conversations` — List authenticated user conversations ordered by `updated_at DESC` (`200 OK` `{ conversations }`).
+- `GET /api/ai/conversations/[id]` — Fetch conversation metadata (`conversation`), chronological `messages`, and joined source-aware (`PDF` / `Note`) citations (`200 OK`, `400 INVALID_REQUEST`, `404 NOT_FOUND`).
+- `PATCH /api/ai/conversations/[id]` — Rename a user-owned conversation (`{ title: string (1..120 chars) }`, `200 OK` `{ conversation }`, `400`/`404`).
+- `DELETE /api/ai/conversations/[id]` — Delete a user-owned conversation and cascade-remove its messages and citation links (`200 OK` `{ deletedId }`, `400`/`404`).
 
 ---
 
-## Planned Endpoints (Future Phases)
+## Future Hardening & Planned Endpoints
 
 - Hybrid keyword (`tsvector`) + vector search extensions across PDFs and Notes.
+- Distributed per-user rate limiting (e.g., Redis/Upstash or edge quota enforcement) across AI generation, search, extraction, and embedding routes.

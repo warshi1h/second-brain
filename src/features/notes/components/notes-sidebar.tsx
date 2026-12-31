@@ -8,6 +8,7 @@ import {
   RefreshIcon,
   SearchIcon,
 } from "@/components/ui/icons";
+import { LocalTimestamp } from "@/components/ui/local-timestamp";
 import { getNoteIndexingPresentation } from "@/lib/notes/ui";
 import type { NoteSummary } from "@/types/notes";
 
@@ -32,14 +33,6 @@ interface NotesSidebarProps {
   readonly onSelectNote: (noteId: string) => void;
   readonly onCreateNote: () => void;
 }
-
-const NOTE_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
 
 export function NotesSidebar({
   notes,
@@ -306,9 +299,11 @@ export function NotesSidebar({
                         >
                           {indexing.label}
                         </span>
-                        <span className="text-[var(--text-subtle)]">
-                          {NOTE_TIME_FORMATTER.format(new Date(note.updatedAt))}
-                        </span>
+                        <LocalTimestamp
+                          value={note.updatedAt}
+                          preset="dateTime"
+                          className="text-[var(--text-subtle)]"
+                        />
                       </div>
                     </button>
                   </li>

@@ -19,39 +19,28 @@
 
 | Layer | Technology | Status |
 | --- | --- | --- |
-| Framework | Next.js (App Router) | Active (Phase 1) |
-| UI Library | React + TypeScript (Strict Mode) | Active (Phase 1) |
-| Styling | Tailwind CSS | Active (Phase 1) |
-| Component Primitives | shadcn/ui | Planned |
-| Database & Auth | Supabase (PostgreSQL + pgvector + Auth) | Planned |
-| AI / Embeddings | Google Gemini API | Planned |
-| Package Manager | pnpm | Active (Phase 1) |
+| Framework | Next.js (App Router, Turbopack) | Implemented |
+| UI Library | React 19 + TypeScript (Strict Mode) | Implemented |
+| Styling & Rendering | Tailwind CSS v4, `react-markdown`, KaTeX, `highlight.js` | Implemented |
+| Database, Auth & Storage | Supabase (Auth + Recovery Isolation, PostgreSQL 17 + `pgvector` HNSW, Private Storage + RLS) | Implemented |
+| PDF Extraction | `unpdf` (page-bounded server extraction) | Implemented |
+| AI / Embeddings | Google Gemini API (`gemini-embedding-2` 768d + `gemini-3.8-flash` RAG) | Implemented |
+| Testing | Node unit/integration suites (`jiti`) + Playwright E2E | Implemented |
+| Package Manager | pnpm | Implemented |
 
 ---
 
-## Incremental Roadmap
+## Implemented Milestones & Future Roadmap
 
-### Phase 1: Project Foundation (Current)
-- Initialize Next.js App Router + TypeScript strict mode + Tailwind CSS + ESLint.
-- Establish scalable `src/` directory architecture and documentation under `docs/`.
-- Configure `.gitignore` and `.env.example` for future credentials.
-- Deliver a minimal, responsive landing page and verify clean production builds.
+### Completed Phases
+1. **Foundation, UI & Auth (`Tasks 001–006`, `Task 017`, UI Redesign)**: Next.js App Router workspace, Warm Paper light default + Midnight Ink dark toggle, geometric `"S"` brand identity, Supabase SSR proxy (`src/proxy.ts`), email confirmation, and isolated password recovery (`/forgot-password`, `/reset-password`).
+2. **Private PDF Ingestion & Embeddings (`Tasks 007–009`)**: Signed Storage uploads (`<= 25 MiB`), `%PDF-` verification, `unpdf` extraction (`<= 200` pages), recursive page-bounded chunking, and resumable attempt-fenced `gemini-embedding-2` indexing.
+3. **Notes Knowledge Workspace (`Task 012`)**: Markdown Notes CRUD + debounced autosave with `expectedContentVersion` (`409`) concurrency control, tags, pinning, search/filtering, and boundary-preserving Note indexing.
+4. **Unified Search & Citation-Backed RAG (`Tasks 010–011`, Gemini Reliability)**: `pgvector` cosine search across PDFs and Notes (`All` / `PDFs only` / `Notes only`), grounded RAG Q&A (`gemini-3.8-flash`), retry/deadline hardening (`50s` budget / `38s` attempt timeout / up to `3` attempts), persistent conversations, and clickable PDF page / Note citations.
 
-### Phase 2: UI Foundation & Design System
-- Integrate `shadcn/ui` primitives and core layout shells.
-- Implement workspace navigation and note-taking UI prototypes.
-
-### Phase 3: Authentication & Core Persistence
-- Integrate Supabase Auth and database client boundaries.
-- Implement CRUD workflows for notes, tags, and collections.
-
-### Phase 4: Document Ingestion & AI Workflows
-- Support document uploads, chunking, and vector embeddings.
-- Integrate Gemini API for semantic Q&A, summarization, and knowledge synthesis.
-
----
-
-## Non-Goals (Phase 1)
-- No authentication flows or user sessions.
-- No database connections, migrations, or seed scripts.
-- No AI API calls, embeddings, or document upload pipelines.
+### Future Enhancements (Not Yet Implemented)
+- **OCR Pipeline**: Text extraction for scanned / image-only PDFs lacking selectable text.
+- **Hybrid Search**: Combining PostgreSQL full-text (`tsvector`) keyword ranking with vector similarity.
+- **Background Queues**: Async job queues for documents larger than synchronous serverless limits (`200` pages / `500` chunks).
+- **Distributed Rate Limiting**: Cross-instance throttling (e.g., Redis/Upstash or edge quotas) on expensive AI and ingestion routes.
+- **Workspace Settings Controls**: User-configurable defaults and preferences on `/dashboard/settings`.

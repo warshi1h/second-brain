@@ -1,19 +1,13 @@
 import Link from "next/link";
 import { EmptyState } from "@/components/ui/empty-state";
 import { DocumentIcon } from "@/components/ui/icons";
+import { LocalTimestamp } from "@/components/ui/local-timestamp";
 import { formatFileSize } from "@/lib/documents/validation";
 import type { DocumentRecord } from "@/types/documents";
 
 interface RecentDocumentsProps {
   readonly documents: readonly DocumentRecord[];
 }
-
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
 
 export function RecentDocuments({ documents }: RecentDocumentsProps) {
   return (
@@ -65,7 +59,7 @@ export function RecentDocuments({ documents }: RecentDocumentsProps) {
                     {doc.chunkCount !== null
                       ? ` · ${doc.chunkCount} ${doc.chunkCount === 1 ? "chunk" : "chunks"}`
                       : ""}{" "}
-                    · {DATE_FORMATTER.format(new Date(doc.createdAt))}
+                    · <LocalTimestamp value={doc.createdAt} preset="date" />
                   </p>
                 </div>
               </div>
